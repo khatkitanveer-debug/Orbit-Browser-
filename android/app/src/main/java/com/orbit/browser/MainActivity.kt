@@ -74,6 +74,7 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -130,6 +131,8 @@ class MainActivity : Activity() {
         // v1.9.13 — offline cache-fallback ka last trigger time (30s window = loop-proof:
         // failed fallback ka dobara reload nahi — seedha error page)
         var cacheFallbackAt: Long = 0L
+        // Brave HTTPS-First — STRICT nahi to http fallback ke liye asal URL yaad
+        var httpsFallbackUrl: String? = null
     }
 
     // v1.9.4 UC-BOOST — prewarmed WebView pool: naya tab ZERO lag (UC parity).
@@ -183,6 +186,9 @@ class MainActivity : Activity() {
     private val dlRowProgs = mutableMapOf<Long, ProgressBar>()
     private var downloadsPageOpen = false
     private var pendingDl: Array<String>? = null
+    // Location permission — site prompt ke baad runtime permission result tak
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
 
     // v1.4.4 — page-stall detector: 9s me main frame 15% cross na kare to
     // relay swap try (sirf VPN ON par asar — warna no-op)
@@ -341,8 +347,8 @@ class MainActivity : Activity() {
         findCount = findViewById(R.id.find_count)
         shieldBadge = findViewById(R.id.shield_badge)
 
-        // Brave Shields badge click — is page ke block stats
-        shieldBadge.setOnClickListener { showShieldStats() }
+        // Brave Shields badge click — poora Shields panel (per-site + stats)
+        shieldBadge.setOnClickListener { showShieldsPanel() }
 
         // v1.4.4 — Chrome-style download bar + Orbit downloader engine
         dlBar = findViewById(R.id.download_bar)
@@ -846,6 +852,17 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Brave "Forget me when Orbit exits" + stats persistence
+        runCatching {
+            tabs.filter { it.url.startsWith("http", ignoreCase = true) }
+                .map { Shields.registrable(domainOf(it.url)) }
+                .distinct()
+                .forEach { host ->
+                    val cfg = Shields.settingsFor(this, host)
+                    if (cfg.enabled && cfg.autoShred == Shields.SHRED_APP_EXIT) clearCookiesForHost(host)
+                }
+            Shields.flushStats(this)
+        }
         // cleanup — timers, popups, sab WebViews. Bina iske backgrounded process me
         // WebView leak + phantom callbacks rehte hain.
         runCatching { sleeper.removeCallbacksAndMessages(null) }
@@ -953,6 +970,21 @@ class MainActivity : Activity() {
         // NULL karna ZARURI hai — warna AI-stream/JS callbacks destroy hua WebView
         // use karke crash kar sakte hain
         tab.webView = null
+        // Brave "Forget me when I close this site" — aakhri tab band hua to
+        // us site ke cookies turant shred (global default ya site override).
+        runCatching {
+            if (tab.url.startsWith("http", ignoreCase = true)) {
+                val host = Shields.registrable(domainOf(tab.url))
+                val cfg = Shields.settingsFor(this, host)
+                val sameSiteOpen = tabs.any { other ->
+                    other.url.startsWith("http", ignoreCase = true) &&
+                        Shields.registrable(domainOf(other.url)) == host
+                }
+                if (cfg.enabled && !sameSiteOpen && cfg.autoShred == Shields.SHRED_LAST_TAB) {
+                    clearCookiesForHost(host)
+                }
+            }
+        }
         if (tabSwitcher.visibility == View.VISIBLE) renderSwitcherCards()
         refreshChrome()
     }
@@ -1179,7 +1211,9 @@ class MainActivity : Activity() {
         wv.setBackgroundColor(0xFF202124.toInt())
         // v1.4.0 — Settings toggles ab LIVE apply hote hain (JavaScript/popups/cookies/images).
         // Internal pages (newtab) JS-ON force hote hain loadInternal() me.
-        wv.settings.javaScriptEnabled = jsEnabledPref()
+        // BRAVE SHIELDS — per-site config (site override > global default)
+        val shieldCfg = Shields.settingsFor(this, Shields.registrable(domainOf(tab.url)))
+        wv.settings.javaScriptEnabled = jsEnabledPref() && !shieldCfg.scriptsBlocked
         wv.settings.domStorageEnabled = true
         // GOOGLE SERVICES FIX: real WebView UA (engine version sach me match karta
         // hai) + third-party cookies + multiple windows — bina inke Google login,
@@ -1196,8 +1230,16 @@ class MainActivity : Activity() {
                 else -> realUA
             }
         }
-        CookieManager.getInstance().setAcceptCookie(cookiesEnabledPref())
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, cookiesEnabledPref())
+        // Brave cookie control — Android WebView me setAcceptCookie GLOBAL hota hai
+        // (per-WebView nahi). Isliye global user pref se set karo, warna tab switch
+        // par doosre tab ke login cookies toot jate the. Cross-site control
+        // per-WebView flag se lagoo —— ye sach me per-tab kaam karta hai.
+        val cookiesAllowed = cookiesEnabledPref()
+        CookieManager.getInstance().setAcceptCookie(cookiesAllowed)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(
+            wv,
+            cookiesAllowed && shieldCfg.cookies == Shields.COOKIES_ALL,
+        )
         wv.settings.javaScriptCanOpenWindowsAutomatically = !blockPopupsPref()
         wv.settings.setSupportMultipleWindows(true)
         wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -1244,7 +1286,9 @@ class MainActivity : Activity() {
             append(MediaWatchBootstrap.SCRIPT)
             // v1.9.4 — YouTube Ad Shield ab AD Setting se OFF bhi ho sakta hai
             // (default ON — user demand: "koi bhi halat me YouTube ads nahi").
-            if (ytShieldEnabled()) {
+            // v2.0 BUG FIX — remote hotfix.json ka ytShield:false ab sach me
+            // shield band karta hai (pehle sirf parse hota tha, inject nahi).
+            if (ytShieldEnabled() && RemoteConfig.ytShieldEnabled()) {
                 append("\n;")
                 append(YouTubeAdShield.SCRIPT)
             }
@@ -1259,7 +1303,7 @@ class MainActivity : Activity() {
                 append("\n;")
                 append(VISITED_LINKS_JS)
             }
-            if (antiFpEnabled()) {
+            if (!safeMode && shieldCfg.fingerprinting) {
                 // FIREFOX MODULE — anti-fingerprinting: canvas noise + hardware spoof
                 append("\n;")
                 append(FINGERPRINT_SHIELD_JS)
@@ -1308,7 +1352,30 @@ class MainActivity : Activity() {
                 // overload se AMBIGUOUS ho jata tha (build error) — if-null + member
                 // call saaf resolution deta hai.
                 val cb = callback ?: return
-                cb.invoke(origin, false, false)
+                val o = origin ?: run { cb.invoke("", false, false); return }
+                when (LocalStore.getSetting(this@MainActivity, "locationPref", "ask")) {
+                    "never" -> cb.invoke(o, false, false)
+                    "always" -> cb.invoke(o, true, false)
+                    else -> AlertDialog.Builder(this@MainActivity, R.style.OrbitDialog)
+                        .setTitle("Location access")
+                        .setMessage("Allow ${domainOf(o)} to use your device location?")
+                        .setPositiveButton("Allow") { _, _ ->
+                            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) {
+                                cb.invoke(o, true, false)
+                            } else {
+                                pendingGeoOrigin = o
+                                pendingGeoCallback = cb
+                                requestPermissions(
+                                    arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 4301,
+                                )
+                            }
+                        }
+                        .setNegativeButton("Block") { _, _ -> cb.invoke(o, false, false) }
+                        .setOnCancelListener { cb.invoke(o, false, false) }
+                        .show()
+                }
             }
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 if (!tab.isInternal && !title.isNullOrBlank()) {
@@ -1581,8 +1648,11 @@ class MainActivity : Activity() {
         if (tab === activeTab && wv.parent !== container) attachTabView(tab)
         // WebView hi Chromium hai — DIRECT load: cookies, JS, redirects, login sab
         // native browser jaisa chalega.
-        wv.settings.javaScriptEnabled = jsEnabledPref()
-        wv.loadUrl(url)
+        wv.settings.javaScriptEnabled =
+            jsEnabledPref() && !Shields.settingsFor(this, Shields.registrable(domainOf(url))).scriptsBlocked
+        // HTTPS-First typed URL par bhi lagoo (shouldOverrideUrlLoading sirf
+        // in-page navigation ke liye call hota hai).
+        wv.loadUrl(upgradedUrl(tab, url))
         refreshChrome()
     }
 
@@ -2413,9 +2483,15 @@ class MainActivity : Activity() {
             }
             // v1.9.4 — whitelist: user ne site ke ads allow kiye to seedha pass
             if (isAdWhitelisted(url)) return null
-            if (shieldsEnabled() && AdBlocker.shouldBlock(url)) {
+            // BRAVE PARITY — ads level + category + per-site config
+            val pageUrl = view?.url?.takeIf { it.startsWith("http", ignoreCase = true) } ?: tab.url
+            val cfg = Shields.settingsFor(this@MainActivity, Shields.registrable(domainOf(pageUrl)))
+            val blocked = Shields.shouldBlock(this@MainActivity, url, pageUrl, cfg)
+            if (blocked != null) {
                 tab.blockedCount++
                 AdBlocker.countBlock()
+                Shields.record(blocked)
+                updateShieldBadge()
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
             return null
@@ -2428,6 +2504,15 @@ class MainActivity : Activity() {
             if (scheme !in setOf("http", "https", "about", "data", "javascript", "blob")) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
                 return true
+            }
+            // BRAVE PARITY — HTTPS-First (Standard: https try, fail par http;
+            // Strict: sirf https, fail par error page).
+            if (scheme == "http") {
+                val secure = upgradedUrl(tab, url.toString())
+                if (secure != url.toString()) {
+                    view?.loadUrl(secure)
+                    return true
+                }
             }
             return false // http(s) WebView (Chromium) me hi khulega — real browser
         }
@@ -2512,6 +2597,17 @@ class MainActivity : Activity() {
                 // ERROR_ABORTED = -1 (WebViewClient static; Kotlin subclass scope
                 // me bare constant resolve nahi hota — literal + comment safest)
                 if (code == -1 /* WebViewClient.ERROR_ABORTED */) return
+                // BRAVE HTTPS-FIRST — Standard mode me https fail hua to original
+                // http URL par EK BAAR wapas (loop-proof: flag clear kar diya).
+                val fallback = tab.httpsFallbackUrl
+                if (fallback != null) {
+                    tab.httpsFallbackUrl = null
+                    val cfg = Shields.settingsFor(this@MainActivity, Shields.registrable(domainOf(fallback)))
+                    if (cfg.https == Shields.HTTPS_STANDARD && view != null) {
+                        runCatching { view.loadUrl(fallback) }
+                        return
+                    }
+                }
                 // v1.9.13 OFFLINE CACHE FALLBACK — net-type error par EK BAAR cached page
                 // (LOAD_CACHE_ELSE_NETWORK) reload hota hai: offline me bhi pehle visit
                 // kiya page cache se dikhta hai ("browser offline ki tarha chale").
@@ -2649,6 +2745,35 @@ class MainActivity : Activity() {
     private fun domainOf(url: String): String = runCatching {
         java.net.URI(url).host ?: url
     }.getOrDefault(url)
+
+    /**
+     * Brave HTTPS-First — typed URL aur in-page navigation DONO par same rule.
+     * Standard mode me asal http URL yaad rakha jata hai taaki https fail par
+     * onReceivedError wapas fallback kar sake.
+     */
+    private fun upgradedUrl(tab: Tab, url: String): String {
+        if (!url.startsWith("http://", ignoreCase = true)) return url
+        val cfg = Shields.settingsFor(this, Shields.registrable(domainOf(url)))
+        val secure = Shields.upgradeUrl(url, cfg.https) ?: return url
+        if (tab.httpsFallbackUrl == null) {
+            val host = Shields.registrable(domainOf(url))
+            Shields.record(Shields.Block("HTTPS", secure, host, host))
+        }
+        tab.httpsFallbackUrl = url
+        return secure
+    }
+
+    /** "Block all cookies" — is site ke maujooda cookies bhi turant hata do. */
+    private fun clearCookiesForHost(host: String) {
+        if (host.isBlank()) return
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.getCookie("https://$host")?.split(";")?.mapNotNull { part ->
+                part.trim().takeIf { it.isNotEmpty() }?.substringBefore('=')
+            }?.forEach { name -> cm.setCookie("https://$host", "$name=; Max-Age=0; Path=/") }
+            cm.flush()
+        }
+    }
 
     /** v1.4.1 — keyboard band karne ka ek hi zor-shor helper. Omnibox GO,
      *  suggestion tap, newtab search (Bridge.search), shortcut tap — sab paths
@@ -2882,7 +3007,7 @@ class MainActivity : Activity() {
         row(R.drawable.ic_share, "Share") { sharePage() }
         divider()
         rowToggle(R.drawable.ic_desktop, "Desktop site", tab?.desktopSite == true) { toggleDesktopSite() }
-        rowToggle(R.drawable.ic_shield, "Shields (block ads & trackers)", shieldsEnabled()) { toggleShields() }
+        row(R.drawable.ic_shield, "Shields — ads & tracker protection") { showShieldsPanel() }
         rowToggle(R.drawable.ic_lock, "Anti-fingerprint", antiFpEnabled()) { toggleAntiFp() }
         rowToggle(R.drawable.ic_vpn, "VPN", RelayEngine.isEnabled(this)) { on ->
             if (on) RelayEngine.connect(this) else RelayEngine.disconnect(this)
@@ -3030,6 +3155,16 @@ class MainActivity : Activity() {
                     openNotifSettings()
                 }
             }
+            return
+        }
+        if (requestCode == 4301) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val origin = pendingGeoOrigin
+            val cb = pendingGeoCallback
+            pendingGeoOrigin = null
+            pendingGeoCallback = null
+            if (origin != null && cb != null) cb.invoke(origin, granted, false)
             return
         }
         if (requestCode != 4100) return
@@ -4337,14 +4472,22 @@ class MainActivity : Activity() {
      *  URL/search text badge ke NEECHE se guzar ke icons ke saath MIX hota tha.
      *  v1.4.0: star bhi end icons me hai — dono ke liye sahi padding. */
     private fun updateShieldBadge() {
-        val n = activeTab?.blockedCount ?: 0
+        val tab = activeTab
+        val url = tab?.url.orEmpty()
+        val host = if (url.startsWith("http", ignoreCase = true)) Shields.registrable(domainOf(url)) else ""
+        val cfg = Shields.settingsFor(this, host)
+        val up = cfg.enabled && !safeMode
+        val n = tab?.blockedCount ?: 0
         runOnUiThread {
             if (isFinishing) return@runOnUiThread
-            if (n > 0 && shieldsEnabled() && !omnibox.hasFocus()) {
-                shieldBadge.text = "🛡 $n"
+            // BRAVE PARITY — shield icon hamesha visible (orange = up, gray = down),
+            // count 0 ho to sirf icon. Tap = shields panel.
+            if (host.isNotBlank() && !omnibox.hasFocus()) {
+                shieldBadge.text = if (n > 0) "🛡 $n" else "🛡"
+                shieldBadge.setTextColor(if (up) 0xFFFB542B.toInt() else 0xFF9AA0A6.toInt())
                 shieldBadge.visibility = View.VISIBLE
                 shieldBadge.post {
-                    val w = shieldBadge.width.takeIf { it > 0 } ?: dp(52)
+                    val w = shieldBadge.width.takeIf { it > 0 } ?: dp(42)
                     val starSpace = if (btnStar.visibility == View.VISIBLE) dp(32) else 0
                     omnibox.setPadding(omnibox.paddingLeft, omnibox.paddingTop, dp(44) + starSpace + w + dp(8), omnibox.paddingBottom)
                 }
@@ -4377,16 +4520,283 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showShieldStats() {
-        val tab = activeTab
+    // ------------------------------------------------ Brave-style Shields panel
+
+    private fun shieldRow(title: String, sub: String, click: (() -> Unit)? = null): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0xFF252527.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(7) }
+            if (click != null) setOnClickListener { click() }
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        texts.addView(TextView(this).apply {
+            text = title
+            textSize = 14.5f
+            setTextColor(0xFFE4E4E5.toInt())
+        })
+        texts.addView(TextView(this).apply {
+            text = sub
+            textSize = 11.5f
+            setTextColor(0xFF909093.toInt())
+        })
+        row.addView(texts)
+        if (click != null) row.addView(TextView(this).apply {
+            text = "›"
+            textSize = 20f
+            setTextColor(0xFF909093.toInt())
+            setPadding(dp(8), 0, 0, 0)
+        })
+        return row
+    }
+
+    private fun shieldToggleRow(
+        title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit,
+    ): LinearLayout {
+        val row = shieldRow(title, sub)
+        val sw = Switch(this).apply {
+            isChecked = checked
+            // click yahan consume karo — warna parent row bhi toggle kar deta hai
+            setOnClickListener { }
+            setOnCheckedChangeListener { _, v -> onChange(v) }
+        }
+        row.addView(sw)
+        row.setOnClickListener { sw.isChecked = !sw.isChecked }
+        return row
+    }
+
+    private fun shieldChoice(title: String, options: Array<String>, selected: Int, onPick: (Int) -> Unit) {
         AlertDialog.Builder(this, R.style.OrbitDialog)
-            .setTitle("🛡 Orbit Shields")
+            .setTitle(title)
+            .setSingleChoiceItems(options, selected) { d, which -> onPick(which); d.dismiss() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun addShieldControls(
+        box: LinearLayout, cfg: Shields.Config, host: String, persist: (Shields.Config) -> Unit,
+    ) {
+        box.addView(shieldRow(
+            "Ads & trackers",
+            when (cfg.ads) {
+                Shields.ADS_ALLOW -> "Allow all"
+                Shields.ADS_AGGRESSIVE -> "Aggressive — first-party too"
+                else -> "Standard — third-party only"
+            },
+        ) {
+            shieldChoice("Ads & trackers", arrayOf("Allow", "Standard", "Aggressive"), cfg.ads) { pick ->
+                cfg.ads = pick
+                persist(cfg)
+                Toast.makeText(
+                    this,
+                    "Ads & trackers: ${arrayOf("Allow", "Standard", "Aggressive")[pick]}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        })
+        box.addView(shieldRow(
+            "HTTPS upgrades",
+            when (cfg.https) {
+                Shields.HTTPS_OFF -> "Off"
+                Shields.HTTPS_STRICT -> "Strict — HTTPS only"
+                else -> "Standard — fall back to HTTP"
+            },
+        ) {
+            shieldChoice("HTTPS upgrades", arrayOf("Off", "Standard", "Strict"), cfg.https) { pick ->
+                cfg.https = pick
+                persist(cfg)
+            }
+        })
+        box.addView(shieldToggleRow("Block scripts", "Third-party JavaScript (may break sites)", cfg.scriptsBlocked) { v ->
+            cfg.scriptsBlocked = v
+            persist(cfg)
+        })
+        box.addView(shieldToggleRow("Fingerprinting protection", "Canvas noise + hardware spoofing", cfg.fingerprinting) { v ->
+            cfg.fingerprinting = v
+            persist(cfg)
+        })
+        box.addView(shieldRow(
+            "Cookies",
+            when (cfg.cookies) {
+                Shields.COOKIES_ALL -> "Allow all"
+                Shields.COOKIES_NONE -> "Block all cookies"
+                else -> "Cross-site cookies blocked"
+            },
+        ) {
+            shieldChoice("Cookies", arrayOf("Allow all", "Cross-site blocked", "Block all"), cfg.cookies) { pick ->
+                cfg.cookies = pick
+                persist(cfg)
+                if (pick == Shields.COOKIES_NONE && host.isNotBlank()) clearCookiesForHost(host)
+                Toast.makeText(
+                    this,
+                    "Cookies: ${arrayOf("Allow all", "Cross-site blocked", "Block all")[pick]}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        })
+        box.addView(shieldRow(
+            "Forget me when I close this site",
+            when (cfg.autoShred) {
+                Shields.SHRED_LAST_TAB -> "When the last tab closes"
+                Shields.SHRED_APP_EXIT -> "When Orbit exits"
+                else -> "Never"
+            },
+        ) {
+            shieldChoice("Forget me", arrayOf("Never", "Last tab closed", "App exit"), cfg.autoShred) { pick ->
+                cfg.autoShred = pick
+                persist(cfg)
+                Toast.makeText(
+                    this,
+                    "Forget me: ${arrayOf("Never", "Last tab closed", "App exit")[pick]}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        })
+        if (host.isNotBlank()) box.addView(shieldRow("Reset to global defaults", "Remove this site's overrides") {
+            Shields.clearSite(this, host)
+            tabReloadForShields()
+            showShieldsPanel()
+        })
+    }
+
+    private fun tabReloadForShields() {
+        runCatching {
+            activeTab?.webView?.reload()
+            updateShieldBadge()
+        }
+    }
+
+    /** Brave shields bottom-sheet style panel (programmatic, no extra XML). */
+    private fun showShieldsPanel() {
+        Shields.flushStats(this)
+        val tab = activeTab
+        val url = tab?.url.orEmpty()
+        val isSite = url.startsWith("http", ignoreCase = true)
+        val host = if (isSite) Shields.registrable(domainOf(url)) else ""
+        val cfg = if (host.isNotBlank()) Shields.settingsFor(this, host) else Shields.global(this)
+        val stats = Shields.stats(this)
+
+        val scroll = ScrollView(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(10))
+        }
+        scroll.addView(box)
+        box.addView(TextView(this).apply {
+            text = "🛡  Orbit Shields"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFFFB542B.toInt())
+        })
+        box.addView(TextView(this).apply {
+            text = if (isSite) host else "Global defaults — open a site for per-site controls"
+            textSize = 12.5f
+            setTextColor(0xFF909093.toInt())
+            setPadding(0, dp(3), 0, dp(10))
+        })
+        val count = tab?.blockedCount ?: 0
+        box.addView(TextView(this).apply {
+            text = "$count blocked on this site  •  ${stats.total} lifetime  •  ~${stats.savedLabel} saved"
+            textSize = 13f
+            setTextColor(0xFFFB542B.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0xFF2A1D19.toInt())
+            }
+        })
+        box.addView(TextView(this).apply {
+            text = "SIMPLE"
+            textSize = 11f
+            setTextColor(0xFF909093.toInt())
+            setPadding(0, dp(12), 0, dp(2))
+        })
+        box.addView(shieldToggleRow("Shields up", "Master switch for this site", cfg.enabled) { v ->
+            cfg.enabled = v
+            if (host.isNotBlank()) Shields.saveSite(this, host, cfg) else Shields.saveGlobal(this, cfg)
+            tabReloadForShields()
+        })
+        val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        addShieldControls(advanced, cfg, host) { c ->
+            if (host.isNotBlank()) Shields.saveSite(this, host, c) else Shields.saveGlobal(this, c)
+            tabReloadForShields()
+        }
+        box.addView(advanced)
+        advanced.visibility = if (LocalStore.getSetting(this, "shields.advanced", "off") == "on") View.VISIBLE else View.GONE
+        box.addView(shieldToggleRow("Advanced controls", "Ads level · HTTPS · scripts · cookies", advanced.visibility == View.VISIBLE) { v ->
+            advanced.visibility = if (v) View.VISIBLE else View.GONE
+            LocalStore.setSetting(this, "shields.advanced", if (v) "on" else "off")
+        })
+        box.addView(shieldRow("Privacy stats", "Lifetime blocked resources & saved bandwidth") { showPrivacyStats() })
+        box.addView(shieldRow("Global defaults", "Apply these settings to every site") { showShieldGlobalDefaults() })
+        box.addView(shieldRow("Report a broken site", "Open Orbit issue tracker") {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/khatkitanveer-debug/Orbit-Browser-/issues")))
+            }
+        })
+
+        AlertDialog.Builder(this, R.style.OrbitDialog)
+            .setTitle("Orbit Shields")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun showShieldGlobalDefaults() {
+        val cfg = Shields.global(this)
+        val scroll = ScrollView(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        scroll.addView(box)
+        box.addView(TextView(this).apply {
+            text = "Global defaults — sirf un sites par jahan koi override nahi"
+            textSize = 12.5f
+            setTextColor(0xFF909093.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
+        box.addView(shieldToggleRow("Shields up", "Block ads, trackers & fingerprinting", cfg.enabled) { v ->
+            cfg.enabled = v
+            Shields.saveGlobal(this, cfg)
+        })
+        addShieldControls(box, cfg, "") { Shields.saveGlobal(this, it) }
+        AlertDialog.Builder(this, R.style.OrbitDialog)
+            .setTitle("Shields defaults")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun showPrivacyStats() {
+        val s = Shields.stats(this)
+        val recent = Shields.recent().take(12).joinToString("\n") { b ->
+            "• ${b.category} — ${b.host}"
+        }.ifBlank { "Abhi kuch block nahi hua." }
+        AlertDialog.Builder(this, R.style.OrbitDialog)
+            .setTitle("Privacy stats")
             .setMessage(
-                "${tab?.blockedCount ?: 0} ads/trackers blocked on this page.\n" +
-                    "${AdBlocker.totalBlocked} blocked in this session.\n\n" +
-                    "Network-level blocking — matched requests are dropped before they ever reach the server.",
+                "Ads blocked: ${s.ads}\nTrackers blocked: ${s.trackers}\n" +
+                    "HTTPS upgrades: ${s.https}\nScripts blocked: ${s.scripts}\n" +
+                    "Estimated bandwidth saved: ~${s.savedLabel}\n\nRecent:\n$recent",
             )
-            .setPositiveButton("OK", null)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Reset stats") { _, _ ->
+                Shields.resetStats(this)
+                AdBlocker.resetStats()
+                activeTab?.blockedCount = 0
+                updateShieldBadge()
+            }
             .show()
     }
 
@@ -4413,6 +4823,7 @@ class MainActivity : Activity() {
             runCatching { WebViewDatabase.getInstance(this).clearFormData() }
             runCatching { WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword() }
             runCatching { LocalStore.clearHistory(this) }
+            Shields.resetStats(this)
             AdBlocker.resetStats()
             tabs.toList().forEach { tab ->
                 tab.webView?.clearCache(true)
@@ -5148,14 +5559,16 @@ class MainActivity : Activity() {
 
     /** v1.9.4 — Tools sheet ka Full Screen toggle (status+nav bars hide/show). */
     private fun toggleImmersive() {
-        if (showStatusBarPref()) {
-            LocalStore.setSetting(this, "showStatusBar", "off")
-            exitImmersive()
-            Toast.makeText(this, "Full screen OFF", Toast.LENGTH_SHORT).show()
-        } else {
-            LocalStore.setSetting(this, "showStatusBar", "on")
+        // BUG FIX — showStatusBarPref() ka matlab "bars dikhane hain", hide nahi.
+        // Purana code ulta tha: toggle ON karne par bars dikhte the.
+        val barsShowing = showStatusBarPref()
+        LocalStore.setSetting(this, "showStatusBar", if (barsShowing) "off" else "on")
+        if (barsShowing) {
             enterImmersive()
             Toast.makeText(this, "Full screen ON — swipe from top edge to exit", Toast.LENGTH_LONG).show()
+        } else {
+            exitImmersive()
+            Toast.makeText(this, "Full screen OFF", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -6398,11 +6811,51 @@ class MainActivity : Activity() {
             content.addView(toggleRow(
                 R.drawable.ic_speed, "YouTube ad shield", "Skip YouTube video ads instantly", "ytShield", "on",
             ))
+            pageHeader("Brave Shields", content)
+            val g = Shields.global(this)
+            content.addView(pageRow(R.drawable.ic_shield, "Shields panel (per-site controls)",
+                "Ads level, HTTPS, scripts, cookies, fingerprinting") { showShieldsPanel() })
+            content.addView(pageRow(
+                R.drawable.ic_lock, "HTTPS upgrades",
+                when (g.https) { Shields.HTTPS_OFF -> "Off"; Shields.HTTPS_STRICT -> "Strict"; else -> "Standard" },
+            ) {
+                shieldChoice("HTTPS upgrades", arrayOf("Off", "Standard", "Strict"), g.https) { pick ->
+                    g.https = pick
+                    Shields.saveGlobal(this, g)
+                    showAdSettings()
+                }
+            })
+            content.addView(pageRow(
+                R.drawable.ic_linkcolor, "Cookies",
+                when (g.cookies) {
+                    Shields.COOKIES_ALL -> "Allow all"; Shields.COOKIES_NONE -> "Block all"
+                    else -> "Cross-site blocked"
+                },
+            ) {
+                shieldChoice("Cookies", arrayOf("Allow all", "Cross-site blocked", "Block all"), g.cookies) { pick ->
+                    g.cookies = pick
+                    Shields.saveGlobal(this, g)
+                    showAdSettings()
+                }
+            })
+            content.addView(toggleRow(
+                R.drawable.ic_fire, "Block third-party scripts", "May break some sites", "shields.scripts", "off",
+            ))
+            content.addView(toggleRow(
+                R.drawable.ic_shield, "Fingerprinting protection", "Canvas noise + hardware spoofing", "antiFp", "on",
+            ))
+            content.addView(pageRow(R.drawable.ic_speed, "Global shields defaults", "Set rules for all sites") {
+                showShieldGlobalDefaults()
+            })
             pageHeader("Stats", content)
             content.addView(pageRow(
                 R.drawable.ic_shield, "Blocked so far (this session)",
                 "${AdBlocker.totalBlocked} requests",
             ) { })
+            content.addView(pageRow(
+                R.drawable.ic_shield, "Lifetime privacy stats",
+                "${Shields.stats(this).total} blocked · ~${Shields.stats(this).savedLabel} saved",
+            ) { showPrivacyStats() })
             pageHeader("Whitelist (ads allowed)", content)
             val wl = adWhitelist()
             if (wl.isEmpty()) {
@@ -6512,6 +6965,17 @@ class MainActivity : Activity() {
                 R.drawable.ic_find, "Font & Layout",
                 "${textZoomPref()}%(Standard)",
             ) { showFontLayoutDialog() })
+            content.addView(pageRow(
+                R.drawable.ic_language, "Location access",
+                when (LocalStore.getSetting(this, "locationPref", "ask")) {
+                    "always" -> "Allow without asking"; "never" -> "Block always"; else -> "Ask every site"
+                },
+            ) { showOptionSheet("Location access", LocalStore.getSetting(this, "locationPref", "ask"), listOf(
+                "Ask every site" to "ask", "Allow without asking" to "always", "Block always" to "never",
+            )) { v ->
+                LocalStore.setSetting(this, "locationPref", v)
+                showBrowsingSettings()
+            } })
             content.addView(pageRow(
                 R.drawable.ic_cloud, "Preload Page",
                 when (preloadPref()) { "off" -> "Off"; "always" -> "Always"; else -> "WAP Pages" },

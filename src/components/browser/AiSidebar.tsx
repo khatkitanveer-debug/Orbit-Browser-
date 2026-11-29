@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, X, Send, FileText, Loader2, Trash2, EyeOff } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "./SafeMarkdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ChatMsg } from "@/lib/browser/types";
@@ -175,7 +175,7 @@ export function AiSidebar({ open, onClose, pageUrl, pageTitle, privateMode }: Ai
           ) : (
             <div key={i} className="flex justify-start">
               <div className="bg-muted text-sm rounded-2xl rounded-bl-sm px-3.5 py-2.5 max-w-[92%] prose-sm dark:prose-invert break-words [&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_li]:ml-4 [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_code]:text-xs [&_pre]:bg-background [&_pre]:p-2 [&_pre]:rounded-md [&_a]:text-emerald-600">
-                <ReactMarkdown>{m.content || "..."}</ReactMarkdown>
+                <SafeMarkdown>{m.content || "..."}</SafeMarkdown>
               </div>
             </div>
           )

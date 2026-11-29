@@ -44,7 +44,23 @@ object AdBlocker {
         "applovin.com", "chartboost.com", "inmobi.com", "mopub.com", "vungle.com",
     )
 
-    private const val EMPTY_BYTES = 0
+    /** Trackers alag category — Brave panel me "Ads" aur "Trackers" alag count hote hain. */
+    private val TRACKER_DOMAINS = setOf(
+        "google-analytics.com", "scorecardresearch.com", "quantserve.com",
+        "imrworldwide.com", "nr-data.net", "hotjar.com", "fullstory.com",
+        "mixpanel.com", "amplitude.com", "appsflyer.com", "adjust.com",
+        "kochava.com", "branch.io", "crashlytics.com", "segment.io", "chartbeat.net",
+        "newrelic.com", "moatads.com", "moatpixel.com", "doubleverify.com",
+    )
+
+    /** Aggressive level — first-party ad endpoints bhi block (Brave "Aggressive"). */
+    private val AGGRESSIVE_DOMAINS = setOf(
+        "ads.youtube.com", "adcolony.com", "bannerflow.com", "adform.net",
+        "ads-twitter.com", "analytics.twitter.com", "pixel.quantserve.com",
+    )
+    private val AGGRESSIVE_PATHS = listOf(
+        "/ads/", "/ad_iframe", "/banner/ads", "/get_ad?", "&ad_unit=",
+    )
 
     // HOT-PATCH channel (RemoteConfig) — ota/hotfix.json se aaye live domains.
     // active set rebuild sirf yahan hota hai — shouldBlock hot path par koi
@@ -71,16 +87,29 @@ object AdBlocker {
     )
 
     /** host suffix match — "ads.x.doubleclick.net" bhi "doubleclick.net" se match.
-     *  Sirf dot-boundary match (naive endsWith "notdoubleclick.net" ko galat block karta) */
-    fun shouldBlock(url: String): Boolean {
-        for (p in PATH_PATTERNS) if (url.contains(p)) return true
-        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
-        if (host.isEmpty()) return false
+     *  Sirf dot-boundary match (naive endsWith "notdoubleclick.net" ko galat block karta).
+     *  @return "Ad" / "Tracker" ya null. Brave shields panel me dono alag count hote hain. */
+    fun match(url: String, aggressive: Boolean = false, thirdParty: Boolean = true): String? {
+        for (p in PATH_PATTERNS) if (url.contains(p)) return "Ad"
+        val host = runCatching { java.net.URI(url).host?.lowercase()?.removeSuffix(".") }.getOrNull()
+            ?: return null
+        if (host.isEmpty()) return null
         for (d in activeDomains) {
-            if (host == d || host.endsWith(".$d")) return true
+            if (host == d || host.endsWith(".$d")) {
+                return if (TRACKER_DOMAINS.any { d == it || d.endsWith(".$it") }) "Tracker" else "Ad"
+            }
         }
-        return false
+        if (aggressive) {
+            for (d in AGGRESSIVE_DOMAINS) {
+                if (host == d || host.endsWith(".$d")) return "Ad"
+            }
+            if (thirdParty && AGGRESSIVE_PATHS.any { url.contains(it) }) return "Ad"
+        }
+        return null
     }
+
+    /** Purana callers ke liye backward-compatible boolean API. */
+    fun shouldBlock(url: String): Boolean = match(url) != null
 
     /** session-wide total (dialog me dikhane ke liye) */
     @Volatile

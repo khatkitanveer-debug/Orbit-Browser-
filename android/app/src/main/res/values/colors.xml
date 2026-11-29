@@ -6,14 +6,20 @@
     <color name="orbit_hint">#9E9E9E</color>
     <color name="orbit_icon_bg">#0A0A0B</color>
 
-    <!-- Chrome dark palette (v1.1.0 Chrome overhaul) -->
-    <color name="chrome_bg">#202124</color>
-    <color name="chrome_surface">#292A2D</color>
-    <color name="chrome_pill">#3C4043</color>
-    <color name="chrome_card">#303134</color>
-    <color name="chrome_text">#E8EAED</color>
-    <color name="chrome_text_dim">#9AA0A6</color>
-    <color name="chrome_blue">#8AB4F8</color>
-    <color name="chrome_fab">#1A73E8</color>
+    <!-- Brave / Leo-inspired dark UI (Orbit branding kept as-is) -->
+    <color name="brave_orange">#FB542B</color>
+    <color name="brave_orange_deep">#FF1F01</color>
+    <color name="brave_surface">#141415</color>
+    <color name="brave_divider">#303032</color>
+
+    <!-- Chrome dark palette — aligned to Leo neutral tokens -->
+    <color name="chrome_bg">#1C1C1D</color>
+    <color name="chrome_surface">#252527</color>
+    <color name="chrome_pill">#2F2F31</color>
+    <color name="chrome_card">#252527</color>
+    <color name="chrome_text">#E4E4E5</color>
+    <color name="chrome_text_dim">#909093</color>
+    <color name="chrome_blue">#BCC6F3</color>
+    <color name="chrome_fab">#FB542B</color>
     <color name="chrome_incognito">#202124</color>
 </resources>

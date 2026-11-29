@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tab, Suggestion, NEWTAB } from "@/lib/browser/types";
 import {
   addHistory,
   getSetting,
   listBookmarks,
   listHistory,
-  lsClear,
+  clearAllData,
   setSetting,
   toggleBookmark,
   exportAllData,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/browser/localStore";
 import { toast } from "sonner";
 import { isExternal, normalizeInput, proxyUrl, searchQueryOf, titleFor, uid } from "@/lib/browser/shared";
+import { clearShieldsData, configFor } from "@/lib/browser/shields";
 import { TabBar } from "./TabBar";
 import { Toolbar, MenuAction } from "./Toolbar";
 import { NewTabPage } from "./NewTabPage";
@@ -24,6 +25,7 @@ import { BookmarksPage } from "./BookmarksPage";
 import { SettingsPage } from "./SettingsPage";
 import { AboutPage } from "./AboutPage";
 import { AiSidebar } from "./AiSidebar";
+import { ShieldsPanel } from "./ShieldsPanel";
 import { OrbitLogo } from "./OrbitLogo";
 
 function makeTab(url: string = NEWTAB): Tab {
@@ -44,6 +46,8 @@ export function BrowserApp() {
   const [activeTabId, setActiveTabId] = useState("");
   const [privateMode, setPrivateMode] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [shieldsOpen, setShieldsOpen] = useState(false);
+  const [shieldsRev, setShieldsRev] = useState(0);
   const [bookmarksRefresh, setBookmarksRefresh] = useState(0);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [bookmarkUrls, setBookmarkUrls] = useState<Set<string>>(new Set());
@@ -52,6 +56,12 @@ export function BrowserApp() {
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const shieldsUp = useMemo(
+    () => (activeTab ? configFor(activeTab.url).enabled : true),
+    // shieldsRev — panel me badlaav ke turant baad icon color update
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeTab?.url, shieldsRev],
+  );
 
   // ---------- init ----------
   useEffect(() => {
@@ -193,6 +203,10 @@ export function BrowserApp() {
         | { type?: string; tabId?: string; title?: string; url?: string; newTab?: boolean }
         | undefined;
       if (!d || typeof d !== "object" || !d.type || !d.tabId) return;
+      // SECURITY — sirf hamare apne proxy iframe se aaye messages maanein.
+      if (e.origin !== window.location.origin) return;
+      const ourFrames = Array.from(document.querySelectorAll("iframe"));
+      if (!e.source || !ourFrames.some((f) => (f as HTMLIFrameElement).contentWindow === e.source)) return;
 
       if (d.type === "orbit:meta" && d.title) {
         setTabs((prev) =>
@@ -205,6 +219,7 @@ export function BrowserApp() {
         );
       }
       if (d.type === "orbit:navigate" && d.url) {
+        if (!isExternal(d.url) && !/^orbit:\/\//i.test(d.url)) return;
         if (d.newTab) {
           const t = makeTab(d.url);
           setTabs((prev) => [...prev, t]);
@@ -221,6 +236,10 @@ export function BrowserApp() {
 
   // ---------- bookmarks ----------
   const handleToggleBookmark = useCallback(() => {
+    if (privateMode) {
+      toast.info("Private mode me bookmarks save nahi hote");
+      return;
+    }
     if (!activeTab || !isExternal(activeTab.url)) return;
     const url = activeTab.url;
     toggleBookmark(url, activeTab.title).then((added) => {
@@ -233,7 +252,7 @@ export function BrowserApp() {
       setBookmarksRefresh((n) => n + 1);
       toast.success(added ? "Bookmark save ho gaya (local)" : "Bookmark hat gaya");
     });
-  }, [activeTab]);
+  }, [activeTab, privateMode]);
 
   // ---------- keyboard shortcuts ----------
   useEffect(() => {
@@ -322,14 +341,20 @@ export function BrowserApp() {
             a.href = url;
             a.download = `orbit-browser-data-${new Date().toISOString().slice(0, 10)}.json`;
             a.click();
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
             toast.success("Data export ho gaya");
           });
           break;
         case "clearall":
-          lsClear("history").then(() => {
+          // BUG FIX — menu item "Saara data mitao" tha, par sirf history clear hoti thi
+          if (!window.confirm("History, bookmarks, AI chat aur settings — sab local data mitana hai?")) break;
+          clearShieldsData();
+          clearAllData().then(() => {
             setHistoryRefresh((n) => n + 1);
-            toast.success("History mit gayi");
+            setBookmarksRefresh((n) => n + 1);
+            setBookmarkUrls(new Set());
+            toast.success("Saara local data mit gaya");
+            setTimeout(() => window.location.reload(), 300);
           });
           break;
       }
@@ -425,6 +450,8 @@ export function BrowserApp() {
         onToggleBookmark={handleToggleBookmark}
         onTogglePrivate={() => setPrivateMode((p) => !p)}
         onToggleAi={() => setAiOpen((o) => !o)}
+        shieldsUp={shieldsUp}
+        onToggleShields={() => setShieldsOpen(true)}
         onOpenExternal={() => window.open(activeTab.url, "_blank", "noopener,noreferrer")}
         onMenu={handleMenu}
       />
@@ -463,6 +490,13 @@ export function BrowserApp() {
           privateMode={privateMode}
         />
       </div>
+
+      <ShieldsPanel
+        open={shieldsOpen}
+        url={activeTab.url}
+        onClose={() => setShieldsOpen(false)}
+        onChanged={() => setShieldsRev((n) => n + 1)}
+      />
     </div>
   );
 }

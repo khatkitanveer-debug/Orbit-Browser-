@@ -37,9 +37,13 @@
 
 <script>
 var text = '';
+function esc(t){
+  // SECURITY — model output ko HTML banana kabhi na do (script inject ho sakta tha)
+  return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 function md(t){
-  // minimal markdown: **bold**, links text hi rakho
-  return t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  // minimal markdown: **bold** — baaki sab escaped text
+  return esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
 }
 window.__aiDelta = function(t){
   text += t;
@@ -55,7 +59,12 @@ window.__aiSources = function(json){
       var el = document.createElement('span');
       el.className = 'src';
       el.textContent = s.name || s.title || s.url || '';
-      el.onclick = function(){ try { OrbitBridge.navigate(s.url, true); } catch(e) {} };
+      el.onclick = function(){
+        try {
+          var u = new URL(s.url || '', document.baseURI);
+          if (u.protocol === 'http:' || u.protocol === 'https:') OrbitBridge.navigate(u.href, true);
+        } catch(e) {}
+      };
       box.appendChild(el);
     });
   } catch(e) {}

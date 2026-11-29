@@ -107,11 +107,17 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     match /orbitBrowser/{doc} {
-      allow read, write: if true; // personal project ke liye
+      // SECURITY: sirf 'sync' document — kisi aur collection/document ko
+      // khula chhodna nahi (purana "if true" sab kuch public kar deta tha).
+      allow read, write: if doc == 'sync';
     }
   }
 }
 ```
+
+> ⚠️ Ye project Firebase Auth use nahi karta: jis paas web config hai, wo is
+> document ko padh/likh sakta hai. Apna personal project hi use karo, aur
+> zyada safety ke liye **Firebase App Check** enable karo.
 
 4. **Project Settings → Your apps → Web app** banao → `firebaseConfig` ke values copy karo.
 5. Orbit Browser → Settings → **Firebase Cloud Sync** me paste karke **Config save karo → Sync Now**.

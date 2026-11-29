@@ -9,7 +9,12 @@ export function uid(): string {
 export function titleFor(url: string): string {
   if (url === NEWTAB) return "New Tab";
   if (url.startsWith("orbit://search")) {
-    const q = decodeURIComponent(url.replace("orbit://search?q=", "")).trim();
+    let q = "";
+    try {
+      q = decodeURIComponent(url.replace("orbit://search?q=", "")).trim();
+    } catch {
+      q = url.replace("orbit://search?q=", "").trim();
+    }
     return q ? `Orbit AI: ${q.slice(0, 28)}` : "Orbit AI Search";
   }
   if (url.startsWith("orbit://history")) return "History";

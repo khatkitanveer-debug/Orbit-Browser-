@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   const encoder = new TextEncoder();
   try {
     const { q } = (await req.json()) as { q?: string };
-    const query = (q ?? "").trim();
+    const query = (q ?? "").trim().slice(0, 500);
     if (!query) {
       return Response.json({ error: "Query khali hai" }, { status: 400 });
     }

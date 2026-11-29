@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Loader2, ExternalLink, ShieldCheck } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "./SafeMarkdown";
 import { SearchResult } from "@/lib/browser/types";
 import { domainOf } from "@/lib/browser/shared";
 import { readSSE } from "@/lib/browser/sse";
@@ -132,7 +132,7 @@ export function SearchPage({ q, onNavigate }: SearchPageProps) {
               {phase === "answering" && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />}
             </div>
             <div className="text-sm leading-relaxed [&_p]:my-2 [&_ul]:my-2 [&_ol]:my-2 [&_li]:ml-5 [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_strong]:font-semibold [&_a]:text-emerald-600 [&_a]:underline">
-              <ReactMarkdown>{answer}</ReactMarkdown>
+              <SafeMarkdown>{answer}</SafeMarkdown>
             </div>
           </div>
         )}

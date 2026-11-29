@@ -4,21 +4,13 @@
 // Fail hone par AI page_reader se "Reader Mode" fallback, uske baad error page.
 
 import { NextRequest } from "next/server";
+import { isPrivateUrl } from "@/lib/browser/ssrf";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OrbitBrowser/1.0";
-
-function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase();
-  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (h === "0.0.0.0" || h === "[::1]") return true;
-  return false;
-}
 
 function esc(s: string): string {
   return s
@@ -33,26 +25,27 @@ function injectedScript(tabId: string, baseUrl: string): string {
   const B = JSON.stringify(baseUrl);
   return `<script>(function(){
 var T=${T},BASE=${B};
-function meta(){try{window.parent.postMessage({type:'orbit:meta',tabId:T,title:document.title||'',url:BASE},'*')}catch(e){}}
+function meta(){try{window.parent.postMessage({type:'orbit:meta',tabId:T,title:document.title||'',url:BASE},window.location.origin)}catch(e){}}
 if(document.readyState==='complete'){setTimeout(meta,0)}else{document.addEventListener('DOMContentLoaded',meta)}
 window.addEventListener('load',meta);
 document.addEventListener('click',function(e){
-var el=e.target;while(el&&el.nodeType===1&&el.tagName!=='A'){el=el.parentElement}
+var el=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+if(!el&&e.target){el=e.target.nodeType===1?e.target:e.target.parentElement;while(el&&el.tagName!=='A'){el=el.parentElement}}
 if(!el)return;var href=el.getAttribute('href')||'';
 if(!href||href.charAt(0)==='#'||href.indexOf('javascript:')===0)return;
 e.preventDefault();e.stopPropagation();
 try{var abs=new URL(href,BASE).href;
 var nt=(el.target==='_blank')||e.ctrlKey||e.metaKey;
-window.parent.postMessage({type:'orbit:navigate',tabId:T,url:abs,newTab:nt},'*')}catch(err){}},true);
+window.parent.postMessage({type:'orbit:navigate',tabId:T,url:abs,newTab:nt},window.location.origin)}catch(err){}},true);
 document.addEventListener('submit',function(e){
 var f=e.target;if(!f||f.tagName!=='FORM')return;
-var m=(f.getAttribute('method')||'get').toLowerCase();if(m!=='get')return;
+// POST form bhi query params me badal kar bhejo (proxy GET-only hai)
 e.preventDefault();
 try{var act=f.getAttribute('action')||BASE;var u=new URL(act,BASE);
 var fd=new FormData(f);var qs=new URLSearchParams();
 fd.forEach(function(v,k){if(typeof v==='string')qs.append(k,v)});
 u.search=qs.toString();
-window.parent.postMessage({type:'orbit:navigate',tabId:T,url:u.href},'*')}catch(err){}},true);
+window.parent.postMessage({type:'orbit:navigate',tabId:T,url:u.href},window.location.origin)}catch(err){}},true);
 })()</script>`;
 }
 
@@ -122,15 +115,29 @@ async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
-    return await fetch(url, {
-      signal: ctrl.signal,
-      redirect: "follow",
-      headers: {
-        "User-Agent": UA,
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
-      },
-    });
+    // SECURITY — redirect "follow" har naye URL ko validate nahi karta tha.
+    // Ab manual follow + har hop par SSRF check (max 5 hops).
+    let current = url;
+    for (let hop = 0; hop < 5; hop++) {
+      if (isPrivateUrl(current)) throw new Error("Unsafe redirect blocked");
+      const res = await fetch(current, {
+        signal: ctrl.signal,
+        redirect: "manual",
+        headers: {
+          "User-Agent": UA,
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
+        },
+      });
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const loc = res.headers.get("location");
+        if (!loc) return res;
+        current = new URL(loc, current).href;
+        continue;
+      }
+      return res;
+    }
+    throw new Error("Too many redirects");
   } finally {
     clearTimeout(timer);
   }
@@ -151,7 +158,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  if (!/^https?:$/.test(target.protocol) || isPrivateHost(target.hostname)) {
+  if (!/^https?:$/.test(target.protocol) || isPrivateUrl(target.href)) {
     return new Response(errorPage(rawUrl, "Ye URL allowed nahi hai", tabId), {
       status: 403,
       headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -199,43 +206,48 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 2) Reader Mode fallback — AI page_reader
-  try {
-    const { ZAI } = await import("z-ai-web-dev-sdk");
-    const zai = await ZAI.create();
-    const page = await zai.functions.invoke("page_reader", { url: target.href });
-    let title = "";
-    let text = "";
-    if (typeof page === "string") {
-      text = page;
-    } else if (page && typeof page === "object") {
-      const p = page as Record<string, unknown>;
-      for (const k of ["title", "name"]) {
-        if (typeof p[k] === "string" && p[k]) {
-          title = p[k] as string;
-          break;
+  // 2) Reader Mode fallback — OPT-IN. Default OFF: privacy claim ("browsing
+  //    history kabhi third party ko nahi jati") tab sach rehta hai.
+  if (process.env.ORBIT_READER_FALLBACK === "on") {
+    try {
+      const { ZAI } = await import("z-ai-web-dev-sdk");
+      const zai = await ZAI.create();
+      const page = await zai.functions.invoke("page_reader", { url: target.href });
+      let title = "";
+      let text = "";
+      const bags: Record<string, unknown>[] = [];
+      if (page && typeof page === "object") {
+        const p = page as Record<string, unknown>;
+        bags.push(p);
+        if (p.data && typeof p.data === "object") bags.push(p.data as Record<string, unknown>);
+      }
+      if (typeof page === "string") text = page;
+      for (const b of bags) {
+        if (!title) {
+          for (const k of ["title", "name"]) {
+            if (typeof b[k] === "string" && b[k]) { title = b[k] as string; break; }
+          }
+        }
+        if (!text) {
+          for (const k of ["content", "text", "markdown", "body", "html"]) {
+            if (typeof b[k] === "string" && b[k]) { text = b[k] as string; break; }
+          }
         }
       }
-      for (const k of ["content", "text", "markdown", "body"]) {
-        if (typeof p[k] === "string" && p[k]) {
-          text = p[k] as string;
-          break;
-        }
+      if (text.trim()) {
+        return new Response(readerPage(title, cleanMarkdown(text.slice(0, 40000)), target.href, tabId), {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "X-Orbit-Mode": "reader" },
+        });
       }
+    } catch {
+      /* reader fail */
     }
-    if (text.trim()) {
-      return new Response(readerPage(title, cleanMarkdown(text.slice(0, 40000)), target.href, tabId), {
-        status: 200,
-        headers: { "Content-Type": "text/html; charset=utf-8", "X-Orbit-Mode": "reader" },
-      });
-    }
-  } catch {
-    /* reader fail */
   }
 
   // 3) Error page
   return new Response(errorPage(target.href, lastErr || "Site tak nahi pahunch sake", tabId), {
-    status: 200,
+    status: 502,
     headers: { "Content-Type": "text/html; charset=utf-8", "X-Orbit-Mode": "error" },
   });
 }

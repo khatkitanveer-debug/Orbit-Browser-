@@ -3,6 +3,7 @@
 
 import { NextRequest } from "next/server";
 import ZAI from "z-ai-web-dev-sdk";
+import { isPrivateUrl } from "@/lib/browser/ssrf";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,12 +24,16 @@ function extractPageText(page: unknown): string {
   if (typeof page === "string") return page;
   if (page && typeof page === "object") {
     const p = page as Record<string, unknown>;
-    const candidates = ["content", "text", "markdown", "body", "summary"];
-    for (const k of candidates) {
-      const v = p[k];
-      if (typeof v === "string" && v.trim()) return v;
+    const bags: Record<string, unknown>[] = [p];
+    if (p.data && typeof p.data === "object") bags.push(p.data as Record<string, unknown>);
+    const candidates = ["content", "text", "markdown", "body", "summary", "html"];
+    for (const b of bags) {
+      for (const k of candidates) {
+        const v = b[k];
+        if (typeof v === "string" && v.trim()) return v;
+      }
     }
-    if (Array.isArray(p.results)) return JSON.stringify(p.results);
+    if (Array.isArray(p.results)) return JSON.stringify(p.results.slice(0, 20));
   }
   return JSON.stringify(page);
 }
@@ -50,11 +55,14 @@ export async function POST(req: NextRequest) {
 
     let msgs: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
       { role: "system", content: SYSTEM_PROMPT },
-      ...incoming.map((m) => ({ role: m.role, content: String(m.content).slice(0, 8000) })),
+      // SECURITY — client "system" role bhej kar app prompt override nahi kar sakta
+      ...incoming
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => ({ role: m.role, content: String(m.content).slice(0, 8000) })),
     ];
 
     // Page summarize mode: page_reader se content nikalo, phir GLM ko do
-    if (body.summarize && body.pageUrl && /^https?:\/\//i.test(body.pageUrl)) {
+    if (body.summarize && body.pageUrl && isPrivateUrl(body.pageUrl) === false) {
       try {
         const page = await zai.functions.invoke("page_reader", { url: body.pageUrl });
         const text = extractPageText(page).slice(0, 12000);

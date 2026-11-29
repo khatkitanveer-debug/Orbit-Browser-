@@ -18,6 +18,7 @@ import {
   Download,
   Trash2,
   Search,
+  Shield,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -56,6 +57,8 @@ interface ToolbarProps {
   onToggleBookmark: () => void;
   onTogglePrivate: () => void;
   onToggleAi: () => void;
+  shieldsUp: boolean;
+  onToggleShields: () => void;
   onOpenExternal: () => void;
   onMenu: (action: MenuAction) => void;
 }
@@ -202,6 +205,18 @@ export function Toolbar(props: ToolbarProps) {
           </div>
         )}
       </form>
+
+      {/* Brave-style Shields — orange = up, gray = down */}
+      <button
+        aria-label="Orbit Shields"
+        title="Shields — ads & tracker protection"
+        onClick={props.onToggleShields}
+        className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+          props.shieldsUp ? "text-orange-600 hover:bg-orange-500/10" : "text-muted-foreground hover:bg-muted"
+        }`}
+      >
+        <Shield className={`w-4 h-4 ${props.shieldsUp ? "fill-orange-600/20" : ""}`} />
+      </button>
 
       {external && (
         <button

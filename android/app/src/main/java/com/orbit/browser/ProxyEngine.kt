@@ -85,7 +85,11 @@ object ProxyEngine {
     private fun interceptScript(): String = """
     function abs(u){try{return new URL(u, document.baseURI).href}catch(e){return null}}
     document.addEventListener('click', function(e){
-      var el = e.target; while (el && el.nodeType === 1 && el.tagName !== 'A') { el = el.parentElement; }
+      var el = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
+      if (!el && e.target) {
+        el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+        while (el && el.tagName !== 'A') { el = el.parentElement; }
+      }
       if (!el) return;
       var href = el.getAttribute('href');
       if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
@@ -96,7 +100,8 @@ object ProxyEngine {
     }, true);
     document.addEventListener('submit', function(e){
       var f = e.target; if (!f || f.tagName !== 'FORM') return;
-      var m = (f.getAttribute('method') || 'get').toLowerCase(); if (m !== 'get') return;
+      // BUG FIX — POST form silently ignore nahi: query-me convert karke open karo
+      // (WebView proxy ke through POST body forward nahi hota).
       e.preventDefault();
       try {
         var act = f.getAttribute('action') || document.baseURI;

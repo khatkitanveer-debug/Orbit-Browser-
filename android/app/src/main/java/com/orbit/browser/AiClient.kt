@@ -39,7 +39,7 @@ object AiClient {
                     return
                 }
                 val src = resp.body?.source() ?: run { listener.onError("Empty response"); return }
-                val sb = StringBuilder()
+                var finished = false
                 while (true) {
                     val line = src.readUtf8Line() ?: break
                     if (line.startsWith("data:")) {
@@ -51,12 +51,13 @@ object AiClient {
                                 val t = o.optString("text", "")
                                 if (t.isNotEmpty()) listener.onDelta(t)
                             }
-                            "done" -> { listener.onDone(); return }
-                            "error" -> { listener.onError(o.optString("message", "unknown")); return }
+                            "done" -> { finished = true; listener.onDone(); return }
+                            "error" -> { finished = true; listener.onError(o.optString("message", "unknown")); return }
                         }
                     }
                 }
-                if (sb.isNotEmpty()) listener.onDone() else listener.onDone()
+                // Stream khatam par terminal event na mile to bhi UI ko done bhejo.
+                if (!finished) listener.onDone()
             }
         } catch (e: Exception) {
             listener.onError(e.message ?: "network error")

@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Brave parity — site geolocation requests user prompt se allow/deny hote hain -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- v1.4.4 — downloads: API 26-28 par public Downloads folder me save karne
          ke liye (runtime permission). API 29+ MediaStore ko permission nahi chahiye. -->

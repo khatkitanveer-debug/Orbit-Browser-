@@ -6,6 +6,7 @@ import android.content.pm.PackageInstaller
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.widget.Toast
 import java.io.File
 
@@ -56,36 +57,39 @@ class UpdateStatusActivity : Activity() {
             .create()
 
         dialog.setOnShowListener {
-            if (conflict && apkPath != null) {
-                val btn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-                btn.text = "Save APK to Downloads"
-                btn.setOnClickListener {
-                    val apk = File(apkPath)
-                    if (!apk.exists() || apk.length() < 100_000) {
-                        Toast.makeText(applicationContext, "Downloaded APK is gone — the update will arrive again", Toast.LENGTH_LONG).show()
-                        finish()
-                        return@setOnClickListener
-                    }
-                    btn.isEnabled = false
-                    Thread {
-                        val path = UpdateChecker.saveApkToDownloads(applicationContext, apk)
-                        Handler(Looper.getMainLooper()).post {
-                            if (path != null) {
-                                dialog.setMessage(
-                                    baseMsg.substringBefore("\n\n") + "\n\nAPK saved here: " + path +
-                                        "\n\nNow: uninstall the old Orbit, then open this APK from Files/Downloads."
-                                )
-                            } else {
-                                dialog.setMessage(
-                                    "Couldn't save to Downloads.\n\nOpen this page in your browser and " +
-                                        "download the APK directly: github.com/khatkitanveer-debug/Orbit-Browser-/releases"
-                                )
-                            }
-                            btn.isEnabled = true
-                            btn.text = "Try saving again"
-                        }
-                    }.start()
+            val neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            if (!conflict || apkPath == null) {
+                neutral.visibility = View.GONE // BUG FIX — khaali button na dikhao
+                return@setOnShowListener
+            }
+            val btn = neutral
+            btn.text = "Save APK to Downloads"
+            btn.setOnClickListener {
+                val apk = File(apkPath)
+                if (!apk.exists() || apk.length() < 100_000) {
+                    Toast.makeText(applicationContext, "Downloaded APK is gone — the update will arrive again", Toast.LENGTH_LONG).show()
+                    finish()
+                    return@setOnClickListener
                 }
+                btn.isEnabled = false
+                Thread {
+                    val path = UpdateChecker.saveApkToDownloads(applicationContext, apk)
+                    Handler(Looper.getMainLooper()).post {
+                        if (path != null) {
+                            dialog.setMessage(
+                                baseMsg.substringBefore("\n\n") + "\n\nAPK saved here: " + path +
+                                    "\n\nNow: uninstall the old Orbit, then open this APK from Files/Downloads."
+                            )
+                        } else {
+                            dialog.setMessage(
+                                "Couldn't save to Downloads.\n\nOpen this page in your browser and " +
+                                    "download the APK directly: github.com/khatkitanveer-debug/Orbit-Browser-/releases"
+                            )
+                        }
+                        btn.isEnabled = true
+                        btn.text = "Try saving again"
+                    }
+                }.start()
             }
         }
         dialog.show()

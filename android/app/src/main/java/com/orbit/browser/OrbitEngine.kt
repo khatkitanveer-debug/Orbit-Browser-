@@ -142,7 +142,7 @@ object OrbitEngine {
                 if (done[href]) return;
                 if (n >= 5) return;
                 done[href] = 1; n++;
-                fetch(href, { mode: 'no-cors', priority: 'high', credentials: 'include' })
+                fetch(href, { mode: 'no-cors', priority: 'high', credentials: 'omit' })
                   .catch(function () {});
               } catch (e) {}
             };

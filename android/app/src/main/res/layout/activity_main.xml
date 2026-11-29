@@ -88,11 +88,11 @@
                 android:layout_marginEnd="44dp"
                 android:paddingStart="6dp"
                 android:paddingEnd="6dp"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
-                android:textColor="#81C995"
+                android:textColor="@color/brave_orange"
                 android:visibility="gone"
-                android:text="🛡 0" />
+                android:text="🛡" />
 
             <!-- v1.8.0 — reload button REMOVE (user request: header me reload nahi).
                  Reload ab pull-to-refresh se hota hai. Niche wala clear X (typing
