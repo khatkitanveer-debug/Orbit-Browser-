@@ -2483,8 +2483,11 @@ class MainActivity : Activity() {
             }
             // v1.9.4 — whitelist: user ne site ke ads allow kiye to seedha pass
             if (isAdWhitelisted(url)) return null
-            // BRAVE PARITY — ads level + category + per-site config
-            val pageUrl = view?.url?.takeIf { it.startsWith("http", ignoreCase = true) } ?: tab.url
+            // BRAVE PARITY — ads level + category + per-site config.
+            // ANDROID 17 FIX: shouldInterceptRequest() background thread par chalita
+            // hai — yahan view.url/WebView ka koi bhi method call KARNA NAI (checkThread
+            // crash). tab.url plain String hai, thread-safe.
+            val pageUrl = tab.url
             val cfg = Shields.settingsFor(this@MainActivity, Shields.registrable(domainOf(pageUrl)))
             val blocked = Shields.shouldBlock(this@MainActivity, url, pageUrl, cfg)
             if (blocked != null) {
@@ -4472,14 +4475,15 @@ class MainActivity : Activity() {
      *  URL/search text badge ke NEECHE se guzar ke icons ke saath MIX hota tha.
      *  v1.4.0: star bhi end icons me hai — dono ke liye sahi padding. */
     private fun updateShieldBadge() {
-        val tab = activeTab
-        val url = tab?.url.orEmpty()
-        val host = if (url.startsWith("http", ignoreCase = true)) Shields.registrable(domainOf(url)) else ""
-        val cfg = Shields.settingsFor(this, host)
-        val up = cfg.enabled && !safeMode
-        val n = tab?.blockedCount ?: 0
+        // shouldInterceptRequest is background thread — pure read + UI dono main par.
         runOnUiThread {
             if (isFinishing) return@runOnUiThread
+            val tab = activeTab
+            val url = tab?.url.orEmpty()
+            val host = if (url.startsWith("http", ignoreCase = true)) Shields.registrable(domainOf(url)) else ""
+            val cfg = Shields.settingsFor(this, host)
+            val up = cfg.enabled && !safeMode
+            val n = tab?.blockedCount ?: 0
             // BRAVE PARITY — shield icon hamesha visible (orange = up, gray = down),
             // count 0 ho to sirf icon. Tap = shields panel.
             if (host.isNotBlank() && !omnibox.hasFocus()) {
