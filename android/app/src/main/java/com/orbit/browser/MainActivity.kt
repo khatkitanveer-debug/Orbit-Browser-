@@ -2993,7 +2993,7 @@ class MainActivity : Activity() {
                     marginStart = dp(18)
                 }
             }
-            val tgl = makeToggle(checked) { on -> onToggle(on) }
+            val tgl = makeToggle(initial = checked, onChanged = { on -> onToggle(on) })
             r.addView(iv)
             r.addView(tv)
             r.addView(tgl)
@@ -3944,9 +3944,9 @@ class MainActivity : Activity() {
                 "Home screen banner text & visibility",
             ) { showBannerSettings() })
             // ---- Set as Default Browser (live role state) ----
-            val defTgl = makeToggle(isDefaultBrowser()) {
+            val defTgl = makeToggle(initial = isDefaultBrowser(), onChanged = {
                 requestDefaultBrowserRole()
-            }
+            })
             val defRow = pageRow(R.drawable.ic_home, "Set as Default Browser", "Open links in Orbit", right = defTgl)
             vpnUiHooks.add { defTgl.tag = null }  // hook slot — state onResume refresh hota hai
             content.addView(defRow)
@@ -7008,10 +7008,10 @@ class MainActivity : Activity() {
         liveApply: (Boolean) -> Unit = {},
     ): View {
         val initial = LocalStore.getSetting(this, key, def) != "off"
-        val tgl = makeToggle(initial) { on ->
+        val tgl = makeToggle(initial = initial, onChanged = { on ->
             LocalStore.setSetting(this, key, if (on) "on" else "off")
             liveApply(on)
-        }
+        })
         return pageRow(iconRes, title, sub, right = tgl)
     }
 
