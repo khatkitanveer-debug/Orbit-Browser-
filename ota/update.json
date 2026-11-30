@@ -1,7 +1,7 @@
 {
-  "versionCode": 57,
-  "versionName": "2.1.0",
-  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.1.0/orbit-browser-2.1.0.apk",
-  "notes": "v2.1.0 — Brave-style private window aur VPN sheet: purple incognito toolbar/omnibox/tab cards/NTP, 'PRIVATE WINDOW' badge, Brave-style dark VPN bottom sheet with orange accent aur status pill, server list aur settings rows, Done button, aur home quick pills (VPN orange, incognito purple). Android 17 WebView-thread crash fix bhi included. versionCode 57",
+  "versionCode": 58,
+  "versionName": "2.2.0",
+  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.2.0/orbit-browser-2.2.0.apk",
+  "notes": "v2.2.0 — Brave UI + Cromite-style privacy: dead buttons wired (Blocked so far, Quick shortcuts, per-site social scan), Shields switch double-toggle fix, default-browser fake toggle hataaya, JavaScript/Cookies/Desktop-default/Sleeping-tabs controls added, reduced UA (device model nahi jata), NTP Google favicon leak hataaya, WebRTC leak guard when VPN on, DNS-over-HTTPS for relay fetches, Lens upload consent, aur naya ui_audit.py CI gate. versionCode 58",
   "minVersionCode": 1
 }
