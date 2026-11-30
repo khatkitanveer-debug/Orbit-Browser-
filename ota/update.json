@@ -1,7 +1,7 @@
 {
-  "versionCode": 58,
-  "versionName": "2.2.0",
-  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.2.0/orbit-browser-2.2.0.apk",
-  "notes": "v2.2.0 — Brave UI + Cromite-style privacy: dead buttons wired (Blocked so far, Quick shortcuts, per-site social scan), Shields switch double-toggle fix, default-browser fake toggle hataaya, JavaScript/Cookies/Desktop-default/Sleeping-tabs controls added, reduced UA (device model nahi jata), NTP Google favicon leak hataaya, WebRTC leak guard when VPN on, DNS-over-HTTPS for relay fetches, Lens upload consent, aur naya ui_audit.py CI gate. versionCode 58",
+  "versionCode": 59,
+  "versionName": "2.3.0",
+  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.3.0/orbit-browser-2.3.0.apk",
+  "notes": "v2.3.0 — toolbar ke profile/home/3-dot buttons ab right side; VPN OFF ka stale-pipeline bug fix (switch sach me OFF rehta hai); naya Tor-like strict privacy mode — cookies/trackers/WebRTC band, DDG, relay IP, auto-shred; tracker list expanded. versionCode 59",
   "minVersionCode": 1
 }
