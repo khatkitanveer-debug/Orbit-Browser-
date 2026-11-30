@@ -1,7 +1,7 @@
 {
-  "versionCode": 56,
-  "versionName": "2.0.1",
-  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.0.1/orbit-browser-2.0.1.apk",
-  "notes": "v2.0.1 — CRASH FIX (Android 17): v2.0.0 launch par crash ho raha tha kyunki Shields background WebView thread par view.url call karta tha. Ab per-site config plain tab.url se padha jata hai aur badge pura main thread par update hota hai. Baaki v2.0.0 ki Brave-style Shields, privacy stats, HTTPS upgrades, ad/tracker blocking, location/immersive/AI/proxy fixes sab waisi hi hain. versionCode 56",
+  "versionCode": 57,
+  "versionName": "2.1.0",
+  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.1.0/orbit-browser-2.1.0.apk",
+  "notes": "v2.1.0 — Brave-style private window aur VPN sheet: purple incognito toolbar/omnibox/tab cards/NTP, 'PRIVATE WINDOW' badge, Brave-style dark VPN bottom sheet with orange accent aur status pill, server list aur settings rows, Done button, aur home quick pills (VPN orange, incognito purple). Android 17 WebView-thread crash fix bhi included. versionCode 57",
   "minVersionCode": 1
 }
