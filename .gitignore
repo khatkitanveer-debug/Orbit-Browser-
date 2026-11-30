@@ -47,3 +47,6 @@ agent-ctx/
 .android-sdk/
 .gradle-dist/
 .jdk17/
+
+__pycache__/
+*.pyc
