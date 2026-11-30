@@ -1,7 +1,7 @@
 {
-  "versionCode": 54,
-  "versionName": "1.9.18",
-  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v1.9.18/orbit-browser-1.9.18.apk",
-  "notes": "v1.9.18 — AUTO-NEXT BAND: gaana khatam hone par ab agla gaana APNE AAP nahi chalega — player wahi ruk jayega aur 'Tap a song to play' dikhega. Agla gaana ab SIRF tum khud chalaoge (gaane par tap, ya next/prev button). Music service busy ho to bhi kuch apne-aap skip nahi hoga (3 fail par player rukta hai). Saath me: list kabhi gayab nahi hogi (cached gaane hamesha dikhenge). versionCode 54",
+  "versionCode": 56,
+  "versionName": "2.0.1",
+  "apkUrl": "https://github.com/khatkitanveer-debug/Orbit-Browser-/releases/download/v2.0.1/orbit-browser-2.0.1.apk",
+  "notes": "v2.0.1 — CRASH FIX (Android 17): v2.0.0 launch par crash ho raha tha kyunki Shields background WebView thread par view.url call karta tha. Ab per-site config plain tab.url se padha jata hai aur badge pura main thread par update hota hai. Baaki v2.0.0 ki Brave-style Shields, privacy stats, HTTPS upgrades, ad/tracker blocking, location/immersive/AI/proxy fixes sab waisi hi hain. versionCode 56",
   "minVersionCode": 1
 }
