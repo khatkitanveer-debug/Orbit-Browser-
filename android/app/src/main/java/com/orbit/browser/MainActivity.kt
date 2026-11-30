@@ -311,7 +311,11 @@ class MainActivity : Activity() {
         // (crash-safe) + one-time migration google par.
         runCatching {
             val spiderOnNow = RelayEngine.state == "on" || RelayEngine.state == "connecting"
-            if (!spiderOnNow && LocalStore.getSetting(this, "searchEngine", "google") == "ddg") {
+            val torStrictNow = TorMode.isEnabled(this)
+            if (torStrictNow) TorMode.apply(this)   // v2.3.0 — restart par bhi strict
+            if (!spiderOnNow && !torStrictNow &&
+                LocalStore.getSetting(this, "searchEngine", "google") == "ddg"
+            ) {
                 val prev = LocalStore.getSetting(this, "spiderPrevEngine", "")
                 if (prev.isNotBlank() && prev != "ddg") {
                     LocalStore.setSetting(this, "searchEngine", prev)
@@ -938,6 +942,58 @@ class MainActivity : Activity() {
 
     private fun activeIncognitoContext(): Boolean = activeTab?.isIncognito ?: false
 
+    /**
+     * v2.3.0 — WebView me cookies GLOBAL hote hain. koi bhi incognito tab khula
+     * ho ya Tor Mode / "block all cookies" chal raha ho to cookies band —
+     * tab switch par wapas user ki asli setting. Isse private tabs ke cookies
+     * normal tabs me leak nahi hote (WebView engine ka limitation yahin tak hai).
+     */
+    private fun applyGlobalCookiePolicy() {
+        runCatching {
+            val strict = TorMode.isEnabled(this) ||
+                Shields.global(this).cookies == Shields.COOKIES_NONE ||
+                synchronized(tabs) { tabs.any { it.isIncognito } }
+            CookieManager.getInstance().setAcceptCookie(cookiesEnabledPref() && !strict)
+        }
+    }
+
+    /** Tor Mode / incognito / VPN — teeno me WebRTC se real IP leak band. */
+    private fun leakGuardNeeded(): Boolean = !safeMode &&
+        (TorMode.isEnabled(this) || activeIncognitoContext() ||
+            RelayEngine.state == "on" || RelayEngine.state == "connecting")
+
+    private fun setTorMode(on: Boolean) {
+        val wasVpnOn = RelayEngine.state == "on" || RelayEngine.state == "connecting"
+        TorMode.setEnabled(this, on)
+        if (on) {
+            if (!wasVpnOn) {
+                LocalStore.setSetting(this, "torMode.autoVpn", "1")
+                maybeGrantNotifPermission()
+                RelayEngine.connect(this)
+            }
+            spiderApplyState(forceUi = false)
+        } else {
+            // Sirf Tor Mode ne khud VPN chalaya tha to usi ko band karo — user ki
+            // apni VPN choice hamesha respect.
+            if (LocalStore.getSetting(this, "torMode.autoVpn", "0") == "1") {
+                LocalStore.setSetting(this, "torMode.autoVpn", "0")
+                RelayEngine.disconnect(this)
+                SpiderMode.cancel(this)
+                spiderApplyState(forceUi = false)
+            }
+        }
+        applyGlobalCookiePolicy()
+        refreshChrome()
+        activeTab?.webView?.evaluateJavascript(WEBRTC_GUARD_JS, null)
+        activeTab?.webView?.reload()
+        Toast.makeText(
+            this,
+            if (on) "Tor-like privacy ON — strict shields, no cookies, no tracking"
+            else "Tor-like privacy OFF — your earlier settings restored",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     private fun newTabWithUrl(url: String) {
         val tab = Tab(nextTabId++, url, domainOf(url))
         tab.isInternal = false
@@ -991,6 +1047,7 @@ class MainActivity : Activity() {
             }
         }
         if (tabSwitcher.visibility == View.VISIBLE) renderSwitcherCards()
+        applyGlobalCookiePolicy()   // v2.3.0 — aakhri incognito band = cookies wapas
         refreshChrome()
     }
 
@@ -1018,6 +1075,7 @@ class MainActivity : Activity() {
         }
         attachTabView(tab)
         activeTab = tab
+        applyGlobalCookiePolicy()   // v2.3.0 — tab switch par cookie isolation
         tab.lastActive = System.currentTimeMillis()
         // OPERA MODULE — RAM limit: sabse zyada purane inactive WebViews freeze/destroy
         evictExcessTabs()
@@ -1245,15 +1303,15 @@ class MainActivity : Activity() {
                 else -> realUA
             }
         }
-        // Brave cookie control — Android WebView me setAcceptCookie GLOBAL hota hai
-        // (per-WebView nahi). Isliye global user pref se set karo, warna tab switch
-        // par doosre tab ke login cookies toot jate the. Cross-site control
-        // per-WebView flag se lagoo —— ye sach me per-tab kaam karta hai.
-        val cookiesAllowed = cookiesEnabledPref()
-        CookieManager.getInstance().setAcceptCookie(cookiesAllowed)
+        // Brave cookie control — setAcceptCookie GLOBAL hai, setAcceptThirdParty
+        // per-WebView. v2.3.0 — global policy ab incognito/Tor Mode ko bhi dekhti
+        // hai (applyGlobalCookiePolicy). Cross-site per-WebView flag strict mode
+        // me hamesha OFF.
+        applyGlobalCookiePolicy()
         CookieManager.getInstance().setAcceptThirdPartyCookies(
             wv,
-            cookiesAllowed && shieldCfg.cookies == Shields.COOKIES_ALL,
+            cookiesEnabledPref() && shieldCfg.cookies == Shields.COOKIES_ALL &&
+                !TorMode.isEnabled(this) && !tab.isIncognito,
         )
         wv.settings.javaScriptCanOpenWindowsAutomatically = !blockPopupsPref()
         wv.settings.setSupportMultipleWindows(true)
@@ -1322,6 +1380,12 @@ class MainActivity : Activity() {
                 // FIREFOX MODULE — anti-fingerprinting: canvas noise + hardware spoof
                 append("\n;")
                 append(FINGERPRINT_SHIELD_JS)
+            }
+            // v2.3.0 — Tor-like leak guard DOCUMENT-START. Pehle sirf onPageFinished
+            // par injected hota tha (pehli site ka STUN leak ho sakta tha).
+            if (leakGuardNeeded()) {
+                append("\n;")
+                append(WEBRTC_GUARD_JS)
             }
         }
         runCatching {
@@ -1957,6 +2021,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun isIncognito(): Boolean = tab.isIncognito
 
+        /** v2.3.0 — strict Tor-like profile status for the private-home banner. */
+        @JavascriptInterface
+        fun torMode(): Boolean = TorMode.isEnabled(this@MainActivity)
+
         /** Incognito screen ka "IP hide" tap — relay connect (IP webview proxy se chhupta hai). */
         @JavascriptInterface
         fun vpnOn() {
@@ -2137,6 +2205,7 @@ class MainActivity : Activity() {
         fun vpnOff() {
             runOnUiThread {
                 RelayEngine.disconnect(this@MainActivity)
+                SpiderMode.cancel(this@MainActivity)   // v2.3.0 — notification bhi band
                 spiderApplyState(forceUi = true)
             }
         }
@@ -2605,8 +2674,8 @@ class MainActivity : Activity() {
             tab.url = url
             tab.title = view.title?.ifBlank { null } ?: domainOf(url)
             refreshChrome()
-            // Cromite-style leak guard — VPN connect hone par WebRTC/capture band.
-            if (!safeMode && (RelayEngine.state == "on" || RelayEngine.state == "connecting")) {
+            // Cromite-style leak guard — VPN / incognito / Tor Mode me WebRTC/capture band.
+            if (leakGuardNeeded()) {
                 view.evaluateJavascript(WEBRTC_GUARD_JS, null)
             }
             // v1.9.4 — SOCIAL MEDIA DOWNLOADER: social sites par video/reel source
@@ -3045,7 +3114,18 @@ class MainActivity : Activity() {
         row(R.drawable.ic_shield, "Shields — ads & tracker protection") { showShieldsPanel() }
         rowToggle(R.drawable.ic_lock, "Anti-fingerprint", antiFpEnabled()) { toggleAntiFp() }
         rowToggle(R.drawable.ic_vpn, "VPN", RelayEngine.isEnabled(this)) { on ->
-            if (on) RelayEngine.connect(this) else RelayEngine.disconnect(this)
+            if (on) {
+                maybeGrantNotifPermission()
+                RelayEngine.connect(this)
+                spiderApplyState(forceUi = true)
+            } else {
+                RelayEngine.disconnect(this)
+                SpiderMode.cancel(this)
+                spiderApplyState(forceUi = false)
+            }
+        }
+        rowToggle(R.drawable.ic_shield, "Tor-like privacy", TorMode.isEnabled(this)) { on ->
+            setTorMode(on)
         }
         divider()
         row(R.drawable.ic_google, "Sign in with Google") { showGoogleSignIn() }
@@ -3074,20 +3154,26 @@ class MainActivity : Activity() {
     /** v1.4.0 — premium ON/OFF pill switch (Material 3 style, dark theme).
      *  Track color = onColor (VPN sheet me Brave orange), gray = OFF, thumb
      *  animate hota hai. Har "on/off ki zaroorat" wali jagah ye hi toggle dikhta hai. */
-    private fun makeToggle(
+    /**
+     * v2.3.0 — toggle jise engine/bahar se bhi sync kiya ja sakta hai.
+     * VPN sheet ka switch pehle sirf tap par badalta tha; auto-restore ya
+     * background pipeline ke baad UI galaat ON dikha sakta tha. Ab [sync]
+     * har state-hook par call hota hai.
+     */
+    private inner class OrbitToggle(
         initial: Boolean,
-        onChanged: (Boolean) -> Unit,
-        onColor: Int = 0xFF8AB4F8.toInt(),
-    ): View {
-        var on = initial
-        val track = View(this).apply {
+        private val onChanged: (Boolean) -> Unit,
+        private val onColor: Int = 0xFF8AB4F8.toInt(),
+    ) : FrameLayout(this@MainActivity) {
+        private var on = initial
+        private val track = View(context).apply {
             layoutParams = FrameLayout.LayoutParams(dp(34), dp(18), Gravity.CENTER_VERTICAL)
             background = GradientDrawable().apply {
                 cornerRadius = dp(9).toFloat()
                 setColor(if (on) onColor else 0xFF5F6368.toInt())
             }
         }
-        val thumb = View(this).apply {
+        private val thumb = View(context).apply {
             layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER_VERTICAL)
             translationX = if (on) dp(16).toFloat() else dp(2).toFloat()
             background = GradientDrawable().apply {
@@ -3095,22 +3181,39 @@ class MainActivity : Activity() {
                 setColor(if (on) 0xFF202124.toInt() else 0xFFE8EAED.toInt())
             }
         }
-        val holder = FrameLayout(this).apply {
+
+        init {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(track)
             addView(thumb)
+            setOnClickListener {
+                val next = !on
+                sync(next)
+                onChanged(next)
+            }
         }
-        fun render() {
+
+        fun sync(value: Boolean) {
+            if (on == value) return
+            on = value
+            render()
+        }
+
+        private fun render() {
             (track.background as? GradientDrawable)?.setColor(if (on) onColor else 0xFF5F6368.toInt())
             (thumb.background as? GradientDrawable)?.setColor(if (on) 0xFF202124.toInt() else 0xFFE8EAED.toInt())
             thumb.animate().translationX(if (on) dp(16).toFloat() else dp(2).toFloat()).setDuration(120).start()
         }
-        holder.setOnClickListener { on = !on; render(); onChanged(on) }
-        return holder
     }
+
+    private fun makeToggle(
+        initial: Boolean,
+        onChanged: (Boolean) -> Unit,
+        onColor: Int = 0xFF8AB4F8.toInt(),
+    ): OrbitToggle = OrbitToggle(initial, onChanged, onColor)
 
     // ------------------------------------------------ v1.4.4 downloads (Chrome-style)
 
@@ -4160,14 +4263,18 @@ class MainActivity : Activity() {
         } else {
             if (spiderApplied) {
                 spiderApplied = false
-                prevEngine?.let { p ->
-                    // user ne spider mode me engine manually badla ho to usi ko respect
-                    if (LocalStore.getSetting(this, "searchEngine", "google") == "ddg") {
-                        LocalStore.setSetting(this, "searchEngine", p)
-                        refreshChrome()
+                // v2.3.0 — Tor Mode chalu ho to DDG spider mode se nahi, strict
+                // profile se aa raha hai — usse restore mat karo.
+                if (!TorMode.isEnabled(this)) {
+                    prevEngine?.let { p ->
+                        // user ne spider mode me engine manually badla ho to usi ko respect
+                        if (LocalStore.getSetting(this, "searchEngine", "google") == "ddg") {
+                            LocalStore.setSetting(this, "searchEngine", p)
+                            refreshChrome()
+                        }
+                        prevEngine = null
+                        LocalStore.setSetting(this, "spiderPrevEngine", "")
                     }
-                    prevEngine = null
-                    LocalStore.setSetting(this, "spiderPrevEngine", "")
                 }
                 reloadNewtabIfVisible()
             }
@@ -4487,7 +4594,13 @@ class MainActivity : Activity() {
         }
 
         renderRelays()
-        val hook: () -> Unit = { runOnUiThread { renderRelays() } }
+        val hook: () -> Unit = {
+            runOnUiThread {
+                // v2.3.0 — switch ko actual saved/engine state se sync karo.
+                vpnToggle.sync(RelayEngine.isEnabled(this@MainActivity))
+                renderRelays()
+            }
+        }
         vpnUiHooks.add(hook)
 
         findViewById<ViewGroup>(android.R.id.content).addView(root)
@@ -6927,6 +7040,15 @@ class MainActivity : Activity() {
     private fun showAdSettings() {
         openPage("AD Setting") { content ->
             pageHeader("Blocking", content)
+            content.addView(pageRow(
+                R.drawable.ic_shield,
+                "Tor-like privacy (strict)",
+                if (TorMode.isEnabled(this)) "ON — no cookies, no trackers, relay IP, WebRTC blocked"
+                else "OFF — tap for maximum privacy",
+            ) {
+                setTorMode(!TorMode.isEnabled(this))
+                showAdSettings()
+            })
             content.addView(toggleRow(
                 R.drawable.ic_shield, "Block ads & trackers", "Network-level — pages 30-40% faster load", "shields", "on",
             ))

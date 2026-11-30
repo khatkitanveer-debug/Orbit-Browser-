@@ -12,22 +12,15 @@
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:orientation="horizontal"
-        android:gravity="center_vertical"
+        android:gravity="center_vertical|end"
         android:paddingStart="4dp"
         android:paddingEnd="4dp"
         android:background="@color/chrome_bg">
 
-        <!-- v1.9.9 — CHROME-STYLE HEADER (user request: "home button profile button
-             3 dot button ye chrome jise lagao... header black karo"). Chrome home
-             button layout: [home] [omnibox] [profile] [3-dot]. -->
-        <ImageButton
-            android:id="@+id/btn_home"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/btn_ripple"
-            android:src="@drawable/ic_home"
-            android:contentDescription="Home"
-            android:tint="@color/chrome_text" />
+        <!-- v2.3.0 — CHROME-STYLE HEADER, RIGHT-ALIGNED (user request:
+             "profile home button 3 button right side chahye"). Omnibox left,
+             [profile] [home] [3-dot] right. gravity=end se NTP par pill hide
+             hone par bhi teeno buttons RIGHT me hi rehte hain. -->
 
         <!-- Omnibox pill: lock + URL + reload (Chrome jaisa reload pill ke andar).
              v1.6.0 — newtab (home screen) par YE PILL HIDE hoti hai (user request:
@@ -113,7 +106,7 @@
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- v1.9.9 — PROFILE button (Chrome avatar parity) — Account/Sign-in sheet -->
+        <!-- v2.3.0 — RIGHT TOOLBAR CLUSTER: profile, home, 3-dot menu. -->
         <ImageButton
             android:id="@+id/btn_profile"
             android:layout_width="40dp"
@@ -123,11 +116,17 @@
             android:contentDescription="Profile"
             android:tint="@color/chrome_text" />
 
-        <!-- v1.8.0 — HEADER CLEAN (user request: upar header me Orbit logo, home
-             button, reload button, tab-count — SAB REMOVE). Ab toolbar me sirf
-             site pages par [omnibox pill] + hamesha [3-dot menu] dikhta hai.
-             Home/Tabs/reload menu ke through milte hai. Home screen par pill bhi
-             hidden hai (v1.6.0) — to header = sirf menu, content full-bleed. -->
+        <ImageButton
+            android:id="@+id/btn_home"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/btn_ripple"
+            android:src="@drawable/ic_home"
+            android:contentDescription="Home"
+            android:tint="@color/chrome_text" />
+
+        <!-- v2.3.0 — 3-dot menu right cluster ka aakhri button hai. Home/Tabs/
+             reload menu se bhi milte hain. NTP par omnibox pill hidden rehti hai. -->
         <ImageButton
             android:id="@+id/btn_menu"
             android:layout_width="40dp"

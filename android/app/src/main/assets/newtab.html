@@ -2212,15 +2212,17 @@ function incognitoStatus() {
   var d = document.querySelector('#spiderMsg .d');
   var x = document.getElementById('spiderExit');
   if (!t || !d || !x) return;
-  var st = 'off';
+  var st = 'off', strict = false;
   try { st = OrbitBridge.vpnState() || 'off'; } catch (e) {}
+  try { strict = OrbitBridge.torMode() === true; } catch (e) {}
   if (st === 'connecting') {
     t.textContent = 'PRIVATE WINDOW';
     d.textContent = 'Hiding your IP \u2014 connecting to Orbit\u2019s relay network\u2026';
     x.textContent = 'One moment\u2026';
   } else if (st === 'on') {
     t.textContent = 'PRIVATE WINDOW \u2014 IP HIDDEN';
-    d.textContent = 'Sites see the relay\u2019s IP, not yours. Nothing is saved on this device.';
+    d.textContent = (strict ? 'Tor-like strict privacy ON — no cookies, no trackers. ' : '') +
+      'Sites see the relay\u2019s IP, not yours. Nothing is saved on this device.';
   } else {
     t.textContent = 'PRIVATE WINDOW';
     d.textContent = 'Your IP is visible right now \u2014 the relay is not connected.';

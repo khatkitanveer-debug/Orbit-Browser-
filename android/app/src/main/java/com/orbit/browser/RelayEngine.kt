@@ -55,6 +55,19 @@ object RelayEngine {
     private val main = Handler(Looper.getMainLooper())
     private var worker: Thread? = null
 
+    /**
+     * v2.3.0 — VPN OFF BUG FIX. Har connect/disconnect naya session banata hai.
+     * Background relay test ke baad bhi tabhi proxy lagta hai jab session abhi
+     * zinda ho — warna "OFF dabane ke baad bhi ON ho jana" hota tha (stale
+     * pipeline useRelay() call kar deti thi).
+     */
+    @Volatile private var session = 0
+
+    private fun sessionCurrent(gen: Int): Boolean = gen == session
+
+    private fun sessionAlive(gen: Int): Boolean =
+        sessionCurrent(gen) && appCtx?.let { isEnabled(it) } != false
+
     // v1.4.4 — SLOW SITE FIX: free relays kabhi-kabhi degrade ho jate hain (kisi
     // website par slow response). Watchdog har 8 min me active relay ki health
     // re-check karta hai; handshake fail ya >1200ms ho to auto-refresh (faster
@@ -130,7 +143,9 @@ object RelayEngine {
     /** Abhi identity rotate karo — next verified relay (CONNECT re-verified). */
     fun rotateNow() {
         if (state != "on") return
+        val gen = session
         Thread {
+            if (!sessionAlive(gen)) return@Thread
             val pool = relays
             if (pool.size < 2) return@Thread
             val cur = activeRelay
@@ -142,8 +157,8 @@ object RelayEngine {
                 if (cur != null && cand.host == cur.host && cand.port == cur.port) continue
                 if (connectHandshakeOk(cand.host, cand.port)) { pick = cand; break }
             }
-            if (pick != null && state == "on") {
-                useRelay(pick)
+            if (pick != null && sessionAlive(gen)) {
+                useRelay(pick, gen)
                 statusText = "Protected · ${pick.country} · ${pick.latencyMs}ms · IP rotated"
                 notifyUi()
             }
@@ -170,7 +185,9 @@ object RelayEngine {
      */
     fun cycleCountry() {
         if (state != "on") return
+        val gen = session
         Thread {
+            if (!sessionAlive(gen)) return@Thread
             val pool = relays
             if (pool.size < 2) return@Thread
             val cur = activeRelay ?: return@Thread
@@ -192,8 +209,8 @@ object RelayEngine {
                     if (connectHandshakeOk(cand.host, cand.port)) { pick = cand; break }
                 }
             }
-            if (pick != null && state == "on") {
-                useRelay(pick)
+            if (pick != null && sessionAlive(gen)) {
+                useRelay(pick, gen)
                 statusText = "Protected · ${pick.country} · ${pick.latencyMs}ms · changed from notification"
                 notifyUi()
             }
@@ -255,8 +272,10 @@ object RelayEngine {
 
     fun connect(ctx: Context) {
         appCtx = ctx.applicationContext
+        val gen = ++session
         LocalStore.setSetting(ctx, "vpn", "on")
         if (!proxySupported()) {
+            LocalStore.setSetting(ctx, "vpn", "off")   // v2.3.0 — toggle ON na atak jaaye
             state = "off"
             statusText = "This WebView doesn't support proxy routing"
             notifyUi()
@@ -266,10 +285,11 @@ object RelayEngine {
         state = "connecting"
         statusText = "Finding the fastest relays…"
         notifyUi()
-        worker = Thread { runCatching { pipeline() } }.also { it.start() }
+        worker = Thread { runCatching { pipeline(gen = gen) } }.also { it.start() }
     }
 
     fun disconnect(ctx: Context) {
+        val gen = ++session
         LocalStore.setSetting(ctx, "vpn", "off")
         stopWatchdog()
         stopRotation()   // v1.4.7
@@ -279,7 +299,9 @@ object RelayEngine {
         statusText = "Not connected"
         activeRelay = null
         notifyUi()
-        main.post { clearProxy() }
+        // Purana queued clearProxy naye connection ke baad na chal jaaye — isliye
+        // session guard. Proxy hamesha OFF par clear, ON par fresh set.
+        main.post { if (session == gen && state == "off") clearProxy() }
     }
 
     /** ProxyController (webkit 1.11.0) signature: (ProxyConfig, Executor, Runnable) —
@@ -294,6 +316,7 @@ object RelayEngine {
 
     /** Manual refresh — list dobara fetch + test karo (on ho to re-route bhi). */
     fun refresh(ctx: Context, wasOn: Boolean) {
+        val gen = ++session
         relays = emptyList()
         if (wasOn) connect(ctx)
         else {
@@ -301,12 +324,17 @@ object RelayEngine {
             statusText = "Refreshing relay list…"
             notifyUi()
             worker?.interrupt()
-            worker = Thread { runCatching { pipeline(testOnly = true) } }.also { it.start() }
+            worker = Thread { runCatching { pipeline(testOnly = true, gen = gen) } }.also { it.start() }
         }
     }
 
     /** Sheet me kisi relay row par tap — usi ko active bana do. */
     fun useRelay(relay: Relay) {
+        useRelay(relay, session)
+    }
+
+    private fun useRelay(relay: Relay, gen: Int) {
+        if (!sessionAlive(gen)) return   // v2.3.0 — OFF ke baad stale relay ON nahi karta
         state = "on"
         activeRelay = relay
         statusText = "Protected · ${relay.country} · ${relay.latencyMs}ms"
@@ -318,8 +346,9 @@ object RelayEngine {
 
     // ------------------------------------------------------------ pipeline
 
-    private fun pipeline(testOnly: Boolean = false) {
-        val tested = validateCandidates()
+    private fun pipeline(testOnly: Boolean = false, gen: Int = session) {
+        val tested = validateCandidates(gen)
+        if (!sessionCurrent(gen)) return
         relays = tested
         if (tested.isEmpty()) {
             state = "off"
@@ -336,13 +365,15 @@ object RelayEngine {
             notifyUi()
             return
         }
-        // best (sabse fast CONNECT-ok) relay activate
-        useRelay(tested[0])
+        // best (sabse fast CONNECT-ok) relay activate — OFF ho chuka ho to nahi
+        if (!sessionAlive(gen)) return
+        useRelay(tested[0], gen)
     }
 
-    private fun validateCandidates(): List<Relay> {
+    private fun validateCandidates(gen: Int = session): List<Relay> {
+        if (!sessionCurrent(gen)) return emptyList()
         val candidates = fetchCandidates()
-        if (candidates.isEmpty()) return emptyList()
+        if (!sessionCurrent(gen) || candidates.isEmpty()) return emptyList()
         statusText = "Testing ${candidates.size} relays…"
         notifyUi()
 
@@ -372,6 +403,7 @@ object RelayEngine {
         // 2) REAL CONNECT handshake — top 24 me se pehle 6 jo HTTPS tunnel dete hain
         val ok = mutableListOf<Relay>()
         for (r in fast) {
+            if (!sessionCurrent(gen)) return emptyList()
             if (ok.size >= 6) break
             if (connectHandshakeOk(r.host, r.port)) ok.add(r)
         }

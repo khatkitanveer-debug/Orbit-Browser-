@@ -28,9 +28,12 @@ object AdBlocker {
         "criteo.com", "criteo.net", "tagular.com", "adroll.com", "outbrain.com",
         "taboola.com", "zergnet.com", "revcontent.com", "mgid.com", "media.net",
         "popads.net", "popcash.net", "propellerads.com", "zedo.com", "adskeeper.com",
-        // Analytics / tracking
-        "google-analytics.com", "scorecardresearch.com", "quantserve.com",
-        "imrworldwide.com", "nr-data.net", "hotjar.com", "fullstory.com",
+        // Analytics / tracking — v2.3.0 expanded for Tor-like "no tracking"
+        "google-analytics.com", "analytics.google.com",
+        "scorecardresearch.com", "quantserve.com", "imrworldwide.com",
+        "nr-data.net", "hotjar.com", "fullstory.com", "clarity.ms",
+        "bat.bing.com", "pixel.wp.com", "stats.wp.com", "mc.yandex.ru",
+        "heapanalytics.com", "fingerprintjs.com", "deviceatlas.com",
         "mixpanel.com", "amplitude.com", "appsflyer.com", "adjust.com",
         "kochava.com", "branch.io", "crashlytics.com",
         // Social ad pixels (login endpoints NOT blocked — FB/Google login safe)
@@ -46,8 +49,11 @@ object AdBlocker {
 
     /** Trackers alag category — Brave panel me "Ads" aur "Trackers" alag count hote hain. */
     private val TRACKER_DOMAINS = setOf(
-        "google-analytics.com", "scorecardresearch.com", "quantserve.com",
-        "imrworldwide.com", "nr-data.net", "hotjar.com", "fullstory.com",
+        "google-analytics.com", "analytics.google.com",
+        "scorecardresearch.com", "quantserve.com", "imrworldwide.com",
+        "nr-data.net", "hotjar.com", "fullstory.com", "clarity.ms",
+        "bat.bing.com", "pixel.wp.com", "stats.wp.com", "mc.yandex.ru",
+        "heapanalytics.com", "fingerprintjs.com", "deviceatlas.com",
         "mixpanel.com", "amplitude.com", "appsflyer.com", "adjust.com",
         "kochava.com", "branch.io", "crashlytics.com", "segment.io", "chartbeat.net",
         "newrelic.com", "moatads.com", "moatpixel.com", "doubleverify.com",
@@ -57,6 +63,7 @@ object AdBlocker {
     private val AGGRESSIVE_DOMAINS = setOf(
         "ads.youtube.com", "adcolony.com", "bannerflow.com", "adform.net",
         "ads-twitter.com", "analytics.twitter.com", "pixel.quantserve.com",
+        "googletagmanager.com",  // GTM kaifiyat break kar sakta hai — strict mode me band
     )
     private val AGGRESSIVE_PATHS = listOf(
         "/ads/", "/ad_iframe", "/banner/ads", "/get_ad?", "&ad_unit=",
