@@ -919,7 +919,7 @@ class MainActivity : Activity() {
         tabs.add(tab)
         selectTab(tab.id)
         if (incognito) {
-            Toast.makeText(this, "Incognito — IP hidden via relay, nothing is saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Private window — IP hidden via relay, nothing is saved", Toast.LENGTH_SHORT).show()
             // v1.6.0 — INCOGNITO = IP HIDDEN (Tor-jaisa, user request): incognito tab
             // me relay AUTO connect hota hai — saara browser traffic community relay
             // se jata hai, sites ko relay ka IP dikhta hai. Pehle se on/connecting
@@ -1087,11 +1087,21 @@ class MainActivity : Activity() {
         val onNtp = tab.isInternal && tab.url == NEWTAB
         omniPill.visibility = if (onNtp) View.GONE else View.VISIBLE
         if (tab.isIncognito) {
-            omnibox.hint = "Incognito — Search or type URL"
-            toolbar.setBackgroundColor(if (onNtp) 0xFF050507.toInt() else 0xFF3C4043.toInt())
+            // Brave-style PRIVATE WINDOW: purple toolbar + purple omnibox pill.
+            // Orbit branding (name/logo) is untouched.
+            omnibox.hint = "Private window — Search or type URL"
+            toolbar.setBackgroundColor(if (onNtp) 0xFF0B0714.toInt() else 0xFF2B1D4A.toInt())
+            runCatching {
+                (omniPill.background?.mutate() as? GradientDrawable)?.setColor(
+                    if (onNtp) 0xFF241838.toInt() else 0xFF35245C.toInt()
+                )
+            }
         } else {
             omnibox.hint = getString(R.string.search_hint)
             toolbar.setBackgroundColor(if (onNtp) 0xFF000000.toInt() else 0xFF202124.toInt())
+            runCatching {
+                (omniPill.background?.mutate() as? GradientDrawable)?.setColor(0xFF2F2F31.toInt())
+            }
         }
         updateOmniIcon(tab)
         updateBookmarkStar(tab)
@@ -2805,7 +2815,10 @@ class MainActivity : Activity() {
     /** Chrome tab switcher: 2-column cards grid — 1:1 square preview + floating X
      *  (v1.4.0: user ne square previews + har card par × manga tha). */
     private fun renderSwitcherCards() {
-        switcherTitle.text = "Tabs (${tabs.size})"
+        val privateCount = tabs.count { it.isIncognito }
+        switcherTitle.text = if (privateCount > 0)
+            "Tabs (${tabs.size}) · $privateCount private"
+        else "Tabs (${tabs.size})"
         switcherGrid.removeAllViews()
         val colWidth = (resources.displayMetrics.widthPixels - dp(40)) / 2
         tabs.forEach { tab ->
@@ -2819,7 +2832,7 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, colWidth,
                 )
-                setBackgroundColor(0xFF3C4043.toInt())
+                setBackgroundColor(if (tab.isIncognito) 0xFF2B1D4A.toInt() else 0xFF3C4043.toInt())
             }
             val iv = ImageView(this).apply {
                 layoutParams = FrameLayout.LayoutParams(
@@ -2867,12 +2880,12 @@ class MainActivity : Activity() {
             }
             val title = TextView(this).apply {
                 text = (if (tab.sleeping) "😴 " else "") +
-                    (if (tab.isIncognito) "[Incognito] " else "") +
+                    (if (tab.isIncognito) "Incognito · " else "") +
                     tab.title.ifBlank { domainOf(tab.url) }
                 textSize = 11.5f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(0xFFE8EAED.toInt())
+                setTextColor(if (tab.isIncognito) 0xFFC4B5FD.toInt() else 0xFFE8EAED.toInt())
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             row.addView(title)
@@ -2991,7 +3004,7 @@ class MainActivity : Activity() {
 
         // Chrome Android menu order
         row(R.drawable.ic_newtab, "New tab") { newTab() }
-        row(R.drawable.ic_private, "New Incognito tab") { newTab(incognito = true) }
+        row(R.drawable.ic_private, "New private window") { newTab(incognito = true) }
         // v1.8.0 — header buttons gaye, isliye Home + Tabs ab menu se (ek tap access)
         row(R.drawable.ic_home, "Home") { activeTab?.id?.let { navigate(it, NEWTAB) } }
         row(R.drawable.ic_tabs, "Tabs") { showTabSwitcher() }
@@ -3040,15 +3053,19 @@ class MainActivity : Activity() {
     }
 
     /** v1.4.0 — premium ON/OFF pill switch (Material 3 style, dark theme).
-     *  Track blue = ON, gray = OFF, thumb animate hota hai. Har "on/off ki
-     *  zaroorat" wali jagah ye hi toggle dikhta hai. */
-    private fun makeToggle(initial: Boolean, onChanged: (Boolean) -> Unit): View {
+     *  Track color = onColor (VPN sheet me Brave orange), gray = OFF, thumb
+     *  animate hota hai. Har "on/off ki zaroorat" wali jagah ye hi toggle dikhta hai. */
+    private fun makeToggle(
+        initial: Boolean,
+        onChanged: (Boolean) -> Unit,
+        onColor: Int = 0xFF8AB4F8.toInt(),
+    ): View {
         var on = initial
         val track = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(dp(34), dp(18), Gravity.CENTER_VERTICAL)
             background = GradientDrawable().apply {
                 cornerRadius = dp(9).toFloat()
-                setColor(if (on) 0xFF8AB4F8.toInt() else 0xFF5F6368.toInt())
+                setColor(if (on) onColor else 0xFF5F6368.toInt())
             }
         }
         val thumb = View(this).apply {
@@ -3068,7 +3085,7 @@ class MainActivity : Activity() {
             addView(thumb)
         }
         fun render() {
-            (track.background as? GradientDrawable)?.setColor(if (on) 0xFF8AB4F8.toInt() else 0xFF5F6368.toInt())
+            (track.background as? GradientDrawable)?.setColor(if (on) onColor else 0xFF5F6368.toInt())
             (thumb.background as? GradientDrawable)?.setColor(if (on) 0xFF202124.toInt() else 0xFFE8EAED.toInt())
             thumb.animate().translationX(if (on) dp(16).toFloat() else dp(2).toFloat()).setDuration(120).start()
         }
@@ -4177,14 +4194,15 @@ class MainActivity : Activity() {
     private fun showVpnSheet() {
         hideCardOverlay()
         val root = FrameLayout(this).apply {
-            setBackgroundColor(0xB3000000.toInt())
+            setBackgroundColor(0xCC000000.toInt())
             setOnClickListener { hideCardOverlay() }
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val bg = GradientDrawable().apply {
                 cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
-                setColor(0xFF292A2D.toInt())
+                setColor(0xFF1E1E20.toInt())   // Brave-style dark sheet surface
+                setStroke(dp(1), 0xFF343438.toInt())
             }
             background = bg
             setPadding(dp(20), dp(14), dp(20), dp(24))
@@ -4199,7 +4217,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             background = GradientDrawable().apply {
                 cornerRadius = dp(2).toFloat()
-                setColor(0xFF5F6368.toInt())
+                setColor(0xFFFB542B.toInt())   // Brave orange drag handle
             }
         })
 
@@ -4209,16 +4227,16 @@ class MainActivity : Activity() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFF9AA0A6.toInt())
+                setColor(if (RelayEngine.state == "on") 0xFF4CBB6B.toInt() else 0xFF9AA0A6.toInt())
             }
         }
         val statusText = TextView(this).apply {
             text = RelayEngine.statusText
             textSize = 14f
-            setTextColor(0xFF9AA0A6.toInt())
+            setTextColor(if (RelayEngine.state == "on") 0xFF4CBB6B.toInt() else 0xFF9AA0A6.toInt())
         }
         val relayList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val vpnToggle = makeToggle(RelayEngine.isEnabled(this)) { on ->
+        val vpnToggle = makeToggle(RelayEngine.isEnabled(this), onColor = 0xFFFB542B.toInt()) { on ->
             if (on) {
                 maybeGrantNotifPermission()   // v1.4.7 — Android 13+ runtime grant
                 hideCardOverlay()             // v1.4.8 — sheet hatao, transformation DIKHE
@@ -4234,10 +4252,17 @@ class MainActivity : Activity() {
         fun renderRelays() {
             relayList.removeAllViews()
             statusText.text = RelayEngine.statusText
+            statusText.setTextColor(
+                when (RelayEngine.state) {
+                    "on" -> 0xFF4CBB6B.toInt()
+                    "connecting" -> 0xFFFB542B.toInt()
+                    else -> 0xFF9AA0A6.toInt()
+                },
+            )
             (statusDot.background as? GradientDrawable)?.setColor(
                 when (RelayEngine.state) {
-                    "on" -> 0xFF81C995.toInt()
-                    "connecting" -> 0xFFFBBC05.toInt()
+                    "on" -> 0xFF4CBB6B.toInt()
+                    "connecting" -> 0xFFFB542B.toInt()
                     else -> 0xFF9AA0A6.toInt()
                 },
             )
@@ -4251,7 +4276,7 @@ class MainActivity : Activity() {
                     setPadding(dp(4), dp(8), dp(4), dp(8))
                 })
             } else {
-                rs.forEach { r ->
+                rs.take(6).forEach { r ->
                     val row = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -4284,11 +4309,39 @@ class MainActivity : Activity() {
                     row.addView(TextView(this).apply {
                         text = "${r.latencyMs}ms" + (if (RelayEngine.activeRelay == r) "  •" else "")
                         textSize = 12f
-                        setTextColor(if (RelayEngine.activeRelay == r) 0xFF81C995.toInt() else 0xFF9AA0A6.toInt())
+                        setTextColor(if (RelayEngine.activeRelay == r) 0xFFFB542B.toInt() else 0xFF9AA0A6.toInt())
                     })
                     relayList.addView(row)
                 }
+                if (rs.size > 6) {
+                    relayList.addView(TextView(this).apply {
+                        text = "+ ${rs.size - 6} more relays — fastest is auto-selected"
+                        textSize = 11.5f
+                        setTextColor(0xFF9AA0A6.toInt())
+                        setPadding(dp(8), dp(4), dp(8), dp(4))
+                    })
+                }
             }
+        }
+
+        // Brave-style sheet: compact label/value rows for real relay behaviour
+        fun settingsRow(label: String, value: String) {
+            card.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6), dp(7), dp(6), dp(7))
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(0xFFE8EAED.toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = value
+                    textSize = 12.5f
+                    setTextColor(0xFFFB542B.toInt())
+                })
+            })
         }
 
         // title row: VPN + switch
@@ -4297,12 +4350,20 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(12), 0, dp(6))
         }
-        titleRow.addView(TextView(this).apply {
-            text = "VPN"
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(0xFFE8EAED.toInt())
+        titleRow.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@MainActivity).apply {
+                text = "Orbit VPN"
+                textSize = 21f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(0xFFF3F0F3.toInt())
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Private browsing, powered by relays"
+                textSize = 11.5f
+                setTextColor(0xFF9AA0A6.toInt())
+            })
         })
         titleRow.addView(vpnToggle)
         card.addView(titleRow)
@@ -4320,9 +4381,9 @@ class MainActivity : Activity() {
         // (denied ho chuka ho to system dialog dobara nahi aata — yahan se settings)
         if (!SpiderMode.hasNotifPermission(this)) {
             card.addView(TextView(this).apply {
-                text = "Notifications are off — tap to show Spider Mode country in the notification bar"
+                text = "Notifications are off — tap to show your exit country in the status bar"
                 textSize = 12.5f
-                setTextColor(0xFFFBBC05.toInt())
+                setTextColor(0xFFFB542B.toInt())
                 setPadding(dp(4), dp(2), dp(4), dp(10))
                 background = getDrawable(R.drawable.btn_ripple)
                 isClickable = true
@@ -4336,9 +4397,9 @@ class MainActivity : Activity() {
         }
 
         card.addView(TextView(this).apply {
-            text = "Routes your browser traffic through free community relays — " +
-                "websites see the relay's IP, not yours (like Tor, inside the browser). " +
-                "Browser traffic only. Free public relays — speed varies."
+            text = "Your browser traffic is routed through free community relays, so websites " +
+                "see the relay's IP instead of yours. Orbit VPN protects this browser only — " +
+                "it is not a full-device VPN. Speed depends on the relay."
             textSize = 12f
             setTextColor(0xFF9AA0A6.toInt())
             setLineSpacing(0f, 1.2f)
@@ -4350,21 +4411,45 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         headRow.addView(TextView(this).apply {
-            text = "Free relays"
-            textSize = 13f
+            text = "SERVER LOCATIONS"
+            textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(0xFF8AB4F8.toInt())
+            setTextColor(0xFFFB542B.toInt())
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         headRow.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_refresh)
-            setColorFilter(0xFF9AA0A6.toInt())
+            setColorFilter(0xFFFB542B.toInt())
             background = getDrawable(R.drawable.btn_ripple)
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             setOnClickListener { RelayEngine.refresh(this@MainActivity, RelayEngine.isEnabled(this@MainActivity)) }
         })
         card.addView(headRow)
         card.addView(relayList)
+
+        card.addView(TextView(this).apply {
+            text = "SETTINGS"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFFFB542B.toInt())
+            setPadding(dp(6), dp(14), dp(6), dp(4))
+        })
+        settingsRow("Auto-rotate IP", "Every 5 minutes")
+        settingsRow("Incognito tabs", "Auto-connect")
+        settingsRow("Coverage", "This browser only")
+
+        card.addView(TextView(this).apply {
+            text = "Done"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFFFB542B.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(2))
+            background = getDrawable(R.drawable.btn_ripple)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { hideCardOverlay() }
+        })
 
         if (!RelayEngine.proxySupported()) {
             card.addView(TextView(this).apply {
@@ -5257,7 +5342,7 @@ class MainActivity : Activity() {
                     "• Chrome-style UI: tab switcher, omnibox, find, desktop site\n" +
                     "• VPN: free community relays, Tor-style browser routing\n" +
                     "• Your data stays on your device — no servers\n" +
-                    "• Incognito tab — nothing saved to history\n" +
+                    "• Private window — nothing saved to history\n" +
                     "• OTA updates: background download, one-tap install\n\n" +
                     "v${BuildConfig.VERSION_NAME}",
             )

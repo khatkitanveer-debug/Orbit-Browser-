@@ -69,19 +69,21 @@
                white-space: nowrap; }
   .qcard .qs { font-size: 10.5px; color: #9aa0a6; margin-top: 2px; max-width: 120px;
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .qcard.vpn .qi { background: rgba(138,180,248,.14); }
-  .qcard.inc .qi { background: rgba(255,184,77,.15); }
-  /* Chrome/Material switch — track 30x16, thumb 12, ON = blue */
+  .qcard.vpn .qi { background: rgba(251,84,43,.16); }
+  .qcard.inc .qi { background: rgba(196,181,253,.16); }
+  /* Brave-style switch — ON = orange for VPN, purple for Incognito */
   .qcard .qsw { flex-shrink: 0; width: 34px; height: 20px; border-radius: 999px;
                 background: #5f6368; position: relative; transition: background .16s;
                 border: 0; padding: 0; cursor: pointer; }
   .qcard .qsw::after { content: ''; position: absolute; top: 3px; left: 3px;
                 width: 14px; height: 14px; border-radius: 50%; background: #e8eaed;
                 transition: left .16s; }
-  .qcard .qsw.on { background: #8ab4f8; }
-  .qcard .qsw.on::after { left: 17px; background: #202124; }
-  /* VPN/Incognito ACTIVE state — pill border highlight */
-  .qcard.on { border-color: rgba(138,180,248,.45); }
+  .qcard.vpn .qsw.on { background: #fb542b; }
+  .qcard.inc .qsw.on { background: #a78bfa; }
+  .qcard .qsw.on::after { left: 17px; background: #1e1e20; }
+  /* ACTIVE state — pill border highlight matches its accent */
+  .qcard.vpn.on { border-color: rgba(251,84,43,.55); }
+  .qcard.inc.on { border-color: rgba(167,139,250,.55); }
 
   /* ==================== v1.7.0 DISCOVER FEED — music / youtube / news boxes ==================== */
   #feed { width: 100%; max-width: 600px; display: flex; flex-direction: column;
@@ -324,16 +326,22 @@
   @keyframes eclipseSweep { from { transform: translateX(-30px); } to { transform: translateX(30px); } }
   #eclipse .sunGlow { animation: glowPulse 3.2s ease-in-out infinite alternate; }
   @keyframes glowPulse { from { opacity: .55; } to { opacity: 1; } }
-  body.incognito { background: #050507; }
+  /* Brave-style PRIVATE WINDOW — purple surface, purple search bar, purple badge.
+     Orbit logo/name unchanged. */
+  body.incognito { background: radial-gradient(circle at 50% 30%, #1b1230 0%, #0b0714 62%, #050308 100%); }
   body.incognito .wrap { position: relative; z-index: 3; }
   body.incognito .logo { display: none; }
   body.incognito #eclipse { display: block; }
+  body.incognito #eclipse::after { content: 'PRIVATE WINDOW'; display: block; text-align: center;
+    margin-top: 2px; font-size: 11px; font-weight: 700; letter-spacing: 2.2px;
+    color: #c4b5fd; text-transform: uppercase; }
   body.incognito .scbox, body.incognito .quick, body.incognito #feed { display: none !important; }
-  body.incognito .bar { background: rgba(40,40,46,.88); }
-  body.incognito .bar:focus-within { background: rgba(52,52,58,.95); }
-  body.incognito form .bar { box-shadow: 0 0 0 1px rgba(255,180,80,.28); }
+  body.incognito .bar { background: rgba(43,29,74,.88); }
+  body.incognito .bar:focus-within { background: rgba(58,40,100,.95); }
+  body.incognito form .bar { box-shadow: 0 0 0 1px rgba(196,181,253,.32); }
   body.incognito #spiderMsg { display: block; }
-  body.incognito #spiderMsg .x { color: #ffb84d; font-weight: 600; }
+  body.incognito #spiderMsg .t { color: #e9e2ff; }
+  body.incognito #spiderMsg .x { color: #c4b5fd; font-weight: 600; }
   /* incognito + spider dono: eclipse screen priority — spider web visuals off,
      sirf IP-status message block rehta hai */
   body.incognito #spiderWeb, body.incognito #spiderShade, body.incognito #spiderThread { display: none !important; }
@@ -432,7 +440,7 @@
     <button type="button" class="qcard vpn" id="vpnCard">
       <span class="qi">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="#8ab4f8" d="M12 2C8.24 2 5 2.9 5 2.9v5.6c0 5.05 3.03 9.16 7 10.6 3.97-1.44 7-5.55 7-10.6V2.9S15.76 2 12 2z"/>
+          <path fill="#fb542b" d="M12 2C8.24 2 5 2.9 5 2.9v5.6c0 5.05 3.03 9.16 7 10.6 3.97-1.44 7-5.55 7-10.6V2.9S15.76 2 12 2z"/>
           <path fill="#0b0b18" d="M12 5.5c-2.5 0-4.5.55-4.5.55v3.4c0 3.5 2 6.3 4.5 7.35 2.5-1.05 4.5-3.85 4.5-7.35v-3.4S14.5 5.5 12 5.5z" opacity=".25"/>
           <path fill="#e8eaed" d="M11.2 14.6 8.4 11.8l1.2-1.2 1.6 1.6 4-4 1.2 1.2-5.2 5.2z"/>
         </svg>
@@ -446,7 +454,7 @@
     <button type="button" class="qcard inc" id="incCard">
       <span class="qi">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="#ffb84d" d="M17.06 13c-1.86 0-3.42 1.33-3.82 3.1-.95-.41-1.99-.41-2.94 0A3.92 3.92 0 0 0 6.48 13c-1.2 0-2.3.55-3.03 1.4A9.93 9.93 0 0 1 12 22a9.93 9.93 0 0 1 8.55-7.6A3.94 3.94 0 0 0 17.52 13h-.46z"/>
+          <path fill="#c4b5fd" d="M17.06 13c-1.86 0-3.42 1.33-3.82 3.1-.95-.41-1.99-.41-2.94 0A3.92 3.92 0 0 0 6.48 13c-1.2 0-2.3.55-3.03 1.4A9.93 9.93 0 0 1 12 22a9.93 9.93 0 0 1 8.55-7.6A3.94 3.94 0 0 0 17.52 13h-.46z"/>
           <path fill="#9aa0a6" d="M12 2C9.24 2 7 4.24 7 7c0 1.26.47 2.4 1.23 3.28-1.53.63-2.9 1.6-4.02 2.81A9.9 9.9 0 0 1 12 22a9.9 9.9 0 0 1 7.79-8.91 8.94 8.94 0 0 0-4.02-2.81A5 5 0 0 0 17 7c0-2.76-2.24-5-5-5zm0 8.5A3.5 3.5 0 0 1 8.5 7c0-1.93 1.57-3.5 3.5-3.5s3.5 1.57 3.5 3.5a3.5 3.5 0 0 1-3.5 3.5z"/>
         </svg>
       </span>
@@ -1130,7 +1138,7 @@ document.body.addEventListener('click', function (ev) {
         if (j.state === 'on' && j.country) txt = 'Protected · ' + j.country;
       } catch (e) {}
       el.textContent = txt;
-      el.style.color = st === 'on' ? '#81C995' : st === 'connecting' ? '#FBBC05' : '#9aa0a6';
+      el.style.color = st === 'on' ? '#4CBB6B' : st === 'connecting' ? '#FB542B' : '#9aa0a6';
     }
     paintSwitch('vpnSwitch', vpnOn());
     var vc = document.getElementById('vpnCard');
@@ -1143,8 +1151,8 @@ document.body.addEventListener('click', function (ev) {
       ic.classList.toggle('on', ia);
       var s2 = document.getElementById('incStatus');
       if (s2) {
-        s2.textContent = ia ? 'Nothing saved' : 'Tap for privacy';
-        s2.style.color = ia ? '#81C995' : '#9aa0a6';
+        s2.textContent = ia ? 'Private window' : 'Private browsing';
+        s2.style.color = ia ? '#C4B5FD' : '#9aa0a6';
       }
     }
   }
@@ -2225,14 +2233,14 @@ function incognitoStatus() {
   var st = 'off';
   try { st = OrbitBridge.vpnState() || 'off'; } catch (e) {}
   if (st === 'connecting') {
-    t.textContent = 'PRIVATE MODE';
+    t.textContent = 'PRIVATE WINDOW';
     d.textContent = 'Hiding your IP \u2014 connecting to Orbit\u2019s relay network\u2026';
     x.textContent = 'One moment\u2026';
   } else if (st === 'on') {
-    t.textContent = 'PRIVATE MODE \u2014 IP HIDDEN';
+    t.textContent = 'PRIVATE WINDOW \u2014 IP HIDDEN';
     d.textContent = 'Sites see the relay\u2019s IP, not yours. Nothing is saved on this device.';
   } else {
-    t.textContent = 'PRIVATE MODE';
+    t.textContent = 'PRIVATE WINDOW';
     d.textContent = 'Your IP is visible right now \u2014 the relay is not connected.';
     x.textContent = 'Tap to hide your IP';
   }

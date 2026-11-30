@@ -12,6 +12,12 @@
     <color name="brave_surface">#141415</color>
     <color name="brave_divider">#303032</color>
 
+    <!-- Brave-style private window (purple) — Orbit name/logo unchanged -->
+    <color name="brave_incognito_bg">#0B0714</color>
+    <color name="brave_incognito_surface">#1B1230</color>
+    <color name="brave_incognito_toolbar">#2B1D4A</color>
+    <color name="brave_incognito_accent">#C4B5FD</color>
+
     <!-- Chrome dark palette — aligned to Leo neutral tokens -->
     <color name="chrome_bg">#1C1C1D</color>
     <color name="chrome_surface">#252527</color>
