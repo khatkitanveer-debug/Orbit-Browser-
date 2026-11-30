@@ -4236,18 +4236,22 @@ class MainActivity : Activity() {
             setTextColor(if (RelayEngine.state == "on") 0xFF4CBB6B.toInt() else 0xFF9AA0A6.toInt())
         }
         val relayList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val vpnToggle = makeToggle(RelayEngine.isEnabled(this), onColor = 0xFFFB542B.toInt()) { on ->
-            if (on) {
-                maybeGrantNotifPermission()   // v1.4.7 — Android 13+ runtime grant
-                hideCardOverlay()             // v1.4.8 — sheet hatao, transformation DIKHE
-                RelayEngine.connect(this)     // background relay test (15-45s) — non-blocking
-                spiderApplyState(forceUi = true)  // v1.4.8 — INSTANT spider screen + DDG (connecting state bhi spider hi hai)
-            } else {
-                RelayEngine.disconnect(this)
-                SpiderMode.cancel(this)
-                // v1.4.8 — engine restore + normal newtab spiderApplyState se (state off hook)
-            }
-        }
+        val vpnToggle = makeToggle(
+            initial = RelayEngine.isEnabled(this),
+            onChanged = { on ->
+                if (on) {
+                    maybeGrantNotifPermission()   // v1.4.7 — Android 13+ runtime grant
+                    hideCardOverlay()             // v1.4.8 — sheet hatao, transformation DIKHE
+                    RelayEngine.connect(this)     // background relay test (15-45s) — non-blocking
+                    spiderApplyState(forceUi = true)  // v1.4.8 — INSTANT spider screen + DDG (connecting state bhi spider hi hai)
+                } else {
+                    RelayEngine.disconnect(this)
+                    SpiderMode.cancel(this)
+                    // v1.4.8 — engine restore + normal newtab spiderApplyState se (state off hook)
+                }
+            },
+            onColor = 0xFFFB542B.toInt(),
+        )
 
         fun renderRelays() {
             relayList.removeAllViews()
