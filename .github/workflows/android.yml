@@ -28,6 +28,11 @@ jobs:
       - name: Layout-cast audit (findViewById safety)
         run: python3 tools/layout_audit.py
 
+      # v2.2.0 — button/settings wiring gate: dead button ya read-only pref
+      # build se pehle pakda jata hai (professional UI regression guard).
+      - name: UI wiring audit (buttons + settings keys)
+        run: python3 tools/ui_audit.py
+
       - name: Java 17 setup
         uses: actions/setup-java@v4
         with:

@@ -785,20 +785,11 @@ function renderEngList() {
     } else if (String(o.u).indexOf("orbit://") === 0) {
       c.innerHTML = MUSIC_SVG;
     } else {
-      var img = document.createElement("img");
-      img.className = "fav"; img.alt = "";
-      img.addEventListener("load", function () { img.style.display = "block"; });
-      img.addEventListener("error", function () {
-        img.style.display = "none";
-        if (!c.querySelector(".lt")) {
-          var t = document.createElement("span"); t.className = "lt";
-          t.textContent = (o.n || "?").charAt(0).toUpperCase();
-          c.appendChild(t);
-        }
-      });
-      img.style.display = "none";
-      img.src = "https://www.google.com/s2/favicons?sz=64&domain=" + encodeURIComponent(hostOf(o.u) || o.u);
-      c.appendChild(img);
+      // Privacy: Google favicon service par shortcut domains leak nahi —
+      // purely local letter tile (Cromite-style zero third-party home screen).
+      var lt = document.createElement("span"); lt.className = "lt";
+      lt.textContent = (o.n || hostOf(o.u) || "?").charAt(0).toUpperCase();
+      c.appendChild(lt);
     }
     btn.appendChild(c); btn.appendChild(l);
 
@@ -883,20 +874,11 @@ function renderEngList() {
     var l = document.createElement("span"); l.className = "l"; l.textContent = o.n;
     if (o.svg) { c.innerHTML = o.svg; }
     else {
-      var img = document.createElement("img");
-      img.className = "fav"; img.alt = "";
-      img.addEventListener("load", function () { img.style.display = "block"; });
-      img.addEventListener("error", function () {
-        img.style.display = "none";
-        if (!c.querySelector(".lt")) {
-          var t = document.createElement("span"); t.className = "lt";
-          t.textContent = (o.n || "?").charAt(0).toUpperCase();
-          c.appendChild(t);
-        }
-      });
-      img.style.display = "none";
-      img.src = "https://www.google.com/s2/favicons?sz=64&domain=" + encodeURIComponent(hostOf(o.u) || o.u);
-      c.appendChild(img);
+      // Privacy: Google favicon service par shortcut domains leak nahi —
+      // purely local letter tile (Cromite-style zero third-party home screen).
+      var lt = document.createElement("span"); lt.className = "lt";
+      lt.textContent = (o.n || hostOf(o.u) || "?").charAt(0).toUpperCase();
+      c.appendChild(lt);
     }
     btn.appendChild(c); btn.appendChild(l);
     btn.addEventListener("click", function () { host.classList.remove("on"); nav(o.u, false); });

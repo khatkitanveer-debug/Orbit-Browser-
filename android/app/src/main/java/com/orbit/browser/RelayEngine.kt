@@ -6,9 +6,11 @@ import android.os.Looper
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.Executor
@@ -198,7 +200,40 @@ object RelayEngine {
         }.also { it.isDaemon = true }.start()
     }
 
+    // Cromite-style DNS-over-HTTPS for Orbit's own network calls (relay list,
+    // latency probe). Khud ka chhota resolver — koi extra dependency nahi.
+    // WebView DNS platform/proxy path par hi rehta hai (Android WebView limit).
+    private object DoHResolver : Dns {
+        private val bootstrap = OkHttpClient.Builder()
+            .dns(Dns.SYSTEM)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+
+        override fun lookup(hostname: String): List<InetAddress> = runCatching {
+            val req = Request.Builder()
+                .url("https://cloudflare-dns.com/dns-query?name=$hostname&type=A")
+                .header("Accept", "application/dns-json")
+                .build()
+            bootstrap.newCall(req).execute().use { resp ->
+                val answers = JSONObject(resp.body?.string().orEmpty()).optJSONArray("Answer")
+                    ?: return@use emptyList<InetAddress>()
+                val out = mutableListOf<InetAddress>()
+                for (i in 0 until answers.length()) {
+                    val rec = answers.optJSONObject(i) ?: continue
+                    if (rec.optInt("type", -1) != 1) continue
+                    val data = rec.optString("data", "")
+                    if (data.isNotBlank()) runCatching { out.add(InetAddress.getByName(data)) }
+                }
+                out
+            }
+        }.getOrDefault(emptyList()).ifEmpty {
+            runCatching { Dns.SYSTEM.lookup(hostname) }.getOrDefault(emptyList())
+        }
+    }
+
     private val http: OkHttpClient = OkHttpClient.Builder()
+        .dns(DoHResolver)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .build()

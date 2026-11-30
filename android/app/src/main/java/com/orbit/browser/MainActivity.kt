@@ -255,10 +255,15 @@ class MainActivity : Activity() {
      *  par "browser not secure" aata tha. Real UA = engine version match.
      *  HARDENED: getDefaultUserAgent kabhi throw kare to fallback UA. */
     private val realUA: String by lazy {
-        runCatching { WebSettings.getDefaultUserAgent(this).replace("; wv", "") }.getOrDefault(
-            "Mozilla/5.0 (Linux; Android ${Build.VERSION.RELEASE}; ${Build.MODEL}) " +
+        // Cromite-style UA reduction — device model/brand token hata diya jata hai
+        // (fingerprint surface kam), par platform + engine version waisa hi rakha
+        // hai taaki bot-detection / login flow na toote.
+        val raw = runCatching { WebSettings.getDefaultUserAgent(this) }.getOrDefault(
+            "Mozilla/5.0 (Linux; Android ${Build.VERSION.RELEASE}) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-        )
+        ).replace("; wv", "")
+        raw.replace(Regex("""(Android [0-9.]+); [^)]*\)"""), "$1)")
+            .replace(Regex("""\s{2,}"""), " ")
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -2415,6 +2420,16 @@ class MainActivity : Activity() {
      *  → results URL APP KE ANDAR khulta hai. Endpoint drift/network fail ho to
      *  pehle jaisa: Google app (Lens image-share), warna lens.google.com. */
     private fun lensImageFallback(file: File) {
+        // Privacy consent — image device se bahar bhejne se PEHLE clear batana.
+        AlertDialog.Builder(this, R.style.OrbitDialog)
+            .setTitle("Google Lens")
+            .setMessage("Is image ko Google Lens par upload kiya jayega. Agar isme private data hai to Cancel karein. Upload ke baad copy delete ho jata hai.")
+            .setPositiveButton("Upload") { _, _ -> lensUploadNow(file) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun lensUploadNow(file: File) {
         CrashGuard.toast(this, "Searching on Google Lens…")
         Thread {
             val uploadCopy = File(file.parentFile, "up_${file.name}")
@@ -2590,9 +2605,13 @@ class MainActivity : Activity() {
             tab.url = url
             tab.title = view.title?.ifBlank { null } ?: domainOf(url)
             refreshChrome()
+            // Cromite-style leak guard — VPN connect hone par WebRTC/capture band.
+            if (!safeMode && (RelayEngine.state == "on" || RelayEngine.state == "connecting")) {
+                view.evaluateJavascript(WEBRTC_GUARD_JS, null)
+            }
             // v1.9.4 — SOCIAL MEDIA DOWNLOADER: social sites par video/reel source
             // scan (page ke mp4 srcs) — mile to OrbitBridge.socialVideo se offer
-            if (socialDownloaderEnabled() && isSocialHost(url)) {
+            if (socialDownloaderEnabled() && socialScanAllowed(url)) {
                 view.evaluateJavascript(SOCIAL_VIDEO_SCANNER_JS, null)
             }
             // Incognito tab — history me KUCH nahi jata (Chrome parity)
@@ -3505,6 +3524,9 @@ class MainActivity : Activity() {
         onAction: () -> Unit = {},
         build: (LinearLayout) -> Unit,
     ) {
+        // Har naye page ke saath purane UI hooks hatao — warna Settings/VPN
+        // khulte rehne par stale callbacks accumulate ho kar bar-bar chalte hain.
+        vpnUiHooks.clear()
         pageOverlay.removeAllViews()
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3943,13 +3965,13 @@ class MainActivity : Activity() {
                 R.drawable.ic_banner, "Customized Banner",
                 "Home screen banner text & visibility",
             ) { showBannerSettings() })
-            // ---- Set as Default Browser (live role state) ----
-            val defTgl = makeToggle(initial = isDefaultBrowser(), onChanged = {
-                requestDefaultBrowserRole()
-            })
-            val defRow = pageRow(R.drawable.ic_home, "Set as Default Browser", "Open links in Orbit", right = defTgl)
-            vpnUiHooks.add { defTgl.tag = null }  // hook slot — state onResume refresh hota hai
-            content.addView(defRow)
+            // ---- Set as Default Browser (action row — fake toggle nahi) ----
+            // Role system dialog se maanga jata hai; yahan toggle dikha kar
+            // "already default" jaisa jhootha state dikhana band kiya.
+            content.addView(pageRow(
+                R.drawable.ic_home, "Set as Default Browser",
+                if (isDefaultBrowser()) "Orbit already default · tap to manage" else "Open links in Orbit",
+            ) { requestDefaultBrowserRole() })
             // ---- Browsing Settings ----
             content.addView(pageRow(
                 R.drawable.ic_settings, "Browsing Settings",
@@ -4657,10 +4679,12 @@ class MainActivity : Activity() {
         title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit,
     ): LinearLayout {
         val row = shieldRow(title, sub)
+        // Switch ko independent click target mat banao: poora row ek hi target hai.
+        // Isse double-toggle / inert switch dono khatam hote hain.
         val sw = Switch(this).apply {
             isChecked = checked
-            // click yahan consume karo — warna parent row bhi toggle kar deta hai
-            setOnClickListener { }
+            isClickable = false
+            isFocusable = false
             setOnCheckedChangeListener { _, v -> onChange(v) }
         }
         row.addView(sw)
@@ -5600,14 +5624,22 @@ class MainActivity : Activity() {
     private fun volumeScrollPref(): Boolean = LocalStore.getSetting(this, "volumeScroll", "off") == "on"
     private fun tapToTopPref(): Boolean = LocalStore.getSetting(this, "tapToTop", "off") == "on"
     private fun socialDownloaderEnabled(): Boolean = LocalStore.getSetting(this, "socialDownloader", "on") != "off"
+    private fun socialHostsOff(): Set<String> = LocalStore.getSetting(this, "socialHostsOff", "")
+        .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    private fun socialHostEnabled(host: String): Boolean = host !in socialHostsOff()
+    private fun toggleSocialHost(host: String) {
+        val off = socialHostsOff().toMutableSet()
+        if (!off.add(host)) off.remove(host)
+        LocalStore.setSetting(this, "socialHostsOff", off.sorted().joinToString(","))
+    }
     private fun preloadPref(): String = LocalStore.getSetting(this, "preloadPages", "wap")
     private fun tabViewPref(): String = LocalStore.getSetting(this, "tabView", "card")
     private fun justInPref(): Boolean = LocalStore.getSetting(this, "justIn", "on") != "off"
     private fun pushNotifPref(): Boolean = LocalStore.getSetting(this, "pushNotif", "on") != "off"
 
-    private fun isSocialHost(url: String): Boolean {
+    private fun socialScanAllowed(url: String): Boolean {
         val h = domainOf(url).lowercase()
-        return SOCIAL_HOSTS.any { h == it || h.endsWith(".$it") }
+        return SOCIAL_HOSTS.any { host -> socialHostEnabled(host) && (h == host || h.endsWith(".$host")) }
     }
 
     private fun languageName(code: String): String = when (code) {
@@ -6944,7 +6976,7 @@ class MainActivity : Activity() {
             content.addView(pageRow(
                 R.drawable.ic_shield, "Blocked so far (this session)",
                 "${AdBlocker.totalBlocked} requests",
-            ) { })
+            ) { showPrivacyStats() })
             content.addView(pageRow(
                 R.drawable.ic_shield, "Lifetime privacy stats",
                 "${Shields.stats(this).total} blocked · ~${Shields.stats(this).savedLabel} saved",
@@ -7038,7 +7070,20 @@ class MainActivity : Activity() {
                 pushBannerToHome()
                 Toast.makeText(this, "Banner updated", Toast.LENGTH_SHORT).show()
             })
-            content.addView(pageRow(R.drawable.ic_theme, "Quick shortcuts", "2x5 speed dial grid on home") { showSearchSettingsPage() })
+            content.addView(pageRow(R.drawable.ic_theme, "Quick shortcuts", "2x5 speed dial grid on home") {
+                // Search Settings ki jagah sach me home par shortcut editor kholo.
+                closePage()
+                val home = activeTab ?: tabs.firstOrNull { it.url == NEWTAB }
+                if (home != null) navigate(home.id, NEWTAB) else newTab()
+                sleeper.postDelayed({
+                    runCatching {
+                        val t = activeTab ?: home
+                        t?.webView?.evaluateJavascript(
+                            "(function(){if(typeof openDlg==='function')openDlg();})()", null,
+                        )
+                    }
+                }, 500)
+            })
         }
     }
 
@@ -7058,6 +7103,26 @@ class MainActivity : Activity() {
                 R.drawable.ic_find, "Font & Layout",
                 "${textZoomPref()}%(Standard)",
             ) { showFontLayoutDialog() })
+            // Read-only pref thay — ab inke real UI controls hain (har button kaam kare).
+            content.addView(toggleRow(
+                R.drawable.ic_settings, "JavaScript", "Enable JavaScript on sites", "jsEnabled", "on",
+            ) { on ->
+                tabs.forEach { t ->
+                    if (!t.isInternal) {
+                        t.webView?.settings?.javaScriptEnabled =
+                            on && !Shields.settingsFor(this, Shields.registrable(domainOf(t.url))).scriptsBlocked
+                    }
+                }
+            })
+            content.addView(toggleRow(
+                R.drawable.ic_lock, "Cookies", "Allow first-party cookies", "cookiesEnabled", "on",
+            ) { on -> runCatching { CookieManager.getInstance().setAcceptCookie(on) } })
+            content.addView(toggleRow(
+                R.drawable.ic_desktop, "Desktop site by default", "New tabs open in desktop mode", "desktopDefault", "off",
+            ) { on -> tabs.forEach { t -> if (!t.isIncognito) t.desktopSite = on } })
+            content.addView(toggleRow(
+                R.drawable.ic_speed, "Sleep inactive tabs", "Freeze tabs after 5 minutes", "sleepTabs", "on",
+            ))
             content.addView(pageRow(
                 R.drawable.ic_language, "Location access",
                 when (LocalStore.getSetting(this, "locationPref", "ask")) {
@@ -7299,7 +7364,7 @@ class MainActivity : Activity() {
     private fun showSiteNotifications() {
         openPage("Site Notification") { content ->
             content.addView(toggleRow(
-                R.drawable.ic_notsecure, "Block site notification requests", "Koi site notif maang sake? Default block", "blockSiteNotif", "on",
+                R.drawable.ic_notsecure, "Block site permission requests", "Notifications · camera · mic · location — default block", "blockSiteNotif", "on",
             ))
             pageHeader("Granted sites", content)
             val granted = LocalStore.getSetting(this, "siteNotifs", "")
@@ -7475,7 +7540,14 @@ class MainActivity : Activity() {
             ))
             pageHeader("Supported sites", content)
             SOCIAL_HOSTS.forEach { host ->
-                content.addView(pageRow(R.drawable.ic_social, host, "Video source scan ON") { })
+                val enabled = socialHostEnabled(host)
+                content.addView(pageRow(
+                    R.drawable.ic_social, host,
+                    if (enabled) "Video source scan ON" else "Video source scan OFF",
+                ) {
+                    toggleSocialHost(host)
+                    showSocialDownloaderSettings()   // row state turant refresh
+                })
             }
             content.addView(pageEmpty(
                 "Page load hote hi Orbit scan karta hai direct video sources (mp4). Mile to bottom bar par Download offer aata hai — Orbit download engine (4-thread parallel) use hota hai.",
@@ -7687,6 +7759,18 @@ class MainActivity : Activity() {
 
         // EDGE MODULE — 5 min inactive = WebView freeze (battery bachao)
         const val SLEEP_AFTER_MS = 5 * 60_000L
+
+        /** Cromite-style WebRTC leak guard — VPN ON hone par peer-connection
+         *  aur camera/mic capture block, taaki relay IP ke through STUN se
+         *  asli IP leak na ho. */
+        const val WEBRTC_GUARD_JS =
+            "(function(){try{if(window.__orbitRtcGuard)return;" +
+                "Object.defineProperty(window,'__orbitRtcGuard',{value:1});" +
+                "['RTCPeerConnection','webkitRTCPeerConnection','MozRTCPeerConnection'].forEach(function(k){" +
+                "try{if(window[k])Object.defineProperty(window,k,{value:undefined,configurable:false});}catch(e){}});" +
+                "if(navigator.mediaDevices){try{navigator.mediaDevices.getUserMedia=function(){" +
+                "return Promise.reject(new Error('Orbit VPN: camera/microphone blocked'));};}catch(e){}}" +
+                "}catch(e){}})();"
 
         /** FIREFOX MODULE — anti-fingerprinting preload (document-start).
          *  Canvas toDataURL/getImageData me 1-bit random noise + hardware spoof —

@@ -71,8 +71,8 @@ android {
         applicationId = "com.orbit.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 57
-        versionName = "2.1.0"
+        versionCode = 58
+        versionName = "2.2.0"
         buildConfigField("String", "GLM_KEY", "\"$orbitKey\"")
     }
 
